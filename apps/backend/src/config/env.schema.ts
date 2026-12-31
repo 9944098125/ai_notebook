@@ -112,7 +112,8 @@ export const envSchema = z
     EMAIL_FROM: z.string().trim().optional(),
 
     // Security
-    CORS_ORIGINS: z.string().trim().default('http://localhost:3000'),
+    CORS_ORIGINS: z.string().trim().optional(),
+    CORS_ORIGIN: z.string().trim().optional(),
     RATE_LIMIT_TTL: z.coerce.number().int().positive().default(60000),
     RATE_LIMIT_MAX: z.coerce.number().int().positive().default(100),
     TRUST_PROXY: booleanString.default(false),
@@ -155,7 +156,9 @@ export const envSchema = z
       }
     }
 
-    const origins = data.CORS_ORIGINS.split(',')
+    const rawCorsOrigins = data.CORS_ORIGINS || data.CORS_ORIGIN || 'http://localhost:3000';
+    const origins = rawCorsOrigins
+      .split(',')
       .map((origin) => origin.trim())
       .filter(Boolean);
 

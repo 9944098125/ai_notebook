@@ -131,4 +131,19 @@ describe('validateEnv & buildConfiguration', () => {
       'https://app.example.com',
     ]);
   });
+
+  it('accepts CORS_ORIGIN (singular) as a fallback alias for comma-separated URLs', () => {
+    const { CORS_ORIGINS: _omitted, ...envWithoutPlural } = baseValidEnv;
+    const config = buildConfiguration(
+      validateEnv({
+        ...envWithoutPlural,
+        CORS_ORIGIN: 'http://localhost:3000/, https://souvenir.vercel.app/',
+      }),
+    );
+
+    expect(config.security.corsOrigins).toEqual([
+      'http://localhost:3000',
+      'https://souvenir.vercel.app',
+    ]);
+  });
 });

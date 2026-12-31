@@ -107,7 +107,7 @@ export const buildConfiguration = (env: EnvConfig): AppConfiguration => ({
     from: env.EMAIL_FROM,
   },
   security: {
-    corsOrigins: parseCorsOrigins(env.CORS_ORIGINS),
+    corsOrigins: parseCorsOrigins(env.CORS_ORIGINS || env.CORS_ORIGIN || 'http://localhost:3000'),
     rateLimitTtl: env.RATE_LIMIT_TTL,
     rateLimitMax: env.RATE_LIMIT_MAX,
     trustProxy: env.TRUST_PROXY,
