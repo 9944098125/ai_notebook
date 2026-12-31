@@ -8,6 +8,7 @@ import { Notebook, NotebookSchema } from '../notebooks/schemas/notebook.schema';
 import { NotebookPage, NotebookPageSchema } from '../pages/schemas/notebook-page.schema';
 import { PageVersion, PageVersionSchema } from '../pages/schemas/page-version.schema';
 import { Topic, TopicSchema } from '../topics/schemas/topic.schema';
+import { UsersModule } from '../users/users.module';
 import { AnalyticsController } from './analytics.controller';
 import { AnalyticsService } from './analytics.service';
 
@@ -22,6 +23,7 @@ import { AnalyticsService } from './analytics.service';
       { name: AiMessage.name, schema: AiMessageSchema },
     ]),
     forwardRef(() => AuthModule),
+    forwardRef(() => UsersModule),
   ],
   controllers: [AnalyticsController],
   providers: [AnalyticsService],
