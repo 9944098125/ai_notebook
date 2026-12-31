@@ -1,0 +1,30 @@
+{
+  "name": "souvenir-monorepo",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Souvenir — AI-powered digital notebook and productivity application (monorepo foundation)",
+  "packageManager": "pnpm@12.18.0",
+  "engines": {
+    "node": ">=20.19.0",
+    "pnpm": ">=10.0.0"
+  },
+  "scripts": {
+    "dev": "concurrently --kill-others-on-fail -n frontend,backend -c cyan,green \"pnpm dev:frontend\" \"pnpm dev:backend\"",
+    "dev:frontend": "pnpm --filter @souvenir/frontend dev",
+    "dev:backend": "pnpm --filter @souvenir/backend dev",
+    "build": "pnpm -r build",
+    "build:frontend": "pnpm --filter @souvenir/frontend build",
+    "build:backend": "pnpm --filter @souvenir/backend build",
+    "lint": "pnpm -r lint",
+    "typecheck": "pnpm -r typecheck",
+    "test": "pnpm -r test",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "security:check-frontend-bundle": "node tools/check-secrets.mjs"
+  },
+  "devDependencies": {
+    "concurrently": "^10.1.0",
+    "prettier": "^3.10.3",
+    "typescript": "5.9.3"
+  }
+}
