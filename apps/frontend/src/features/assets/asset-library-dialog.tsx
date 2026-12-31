@@ -2,6 +2,7 @@
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ImagePlus, Loader2, Search, Trash2, Upload } from 'lucide-react';
+import { MediaGridSkeleton } from '@/components/shared/loading-skeletons';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -188,10 +189,7 @@ export function AssetLibraryDialog({
 
         <div className="grid max-h-[340px] grid-cols-2 gap-3 overflow-y-auto py-1 sm:grid-cols-3 md:grid-cols-4">
           {loading ? (
-            <div className="col-span-full flex items-center justify-center py-12 text-xs text-muted-foreground">
-              <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-              Loading image library...
-            </div>
+            <MediaGridSkeleton count={8} />
           ) : filtered.length === 0 ? (
             <div className="col-span-full rounded-lg border border-dashed border-border py-12 text-center text-xs text-muted-foreground">
               No matching images found. Upload an image above to get started.

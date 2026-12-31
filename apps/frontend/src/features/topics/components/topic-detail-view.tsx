@@ -10,12 +10,12 @@ import {
   BookOpen,
   Calendar,
   CheckCircle2,
-  Loader2,
   Pencil,
   Plus,
   Trash2,
 } from 'lucide-react';
 
+import { DetailHeaderSkeleton } from '@/components/shared/loading-skeletons';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
@@ -202,12 +202,7 @@ export function TopicDetailView({ topicId }: { topicId: string }) {
   };
 
   if (loading) {
-    return (
-      <div className="flex items-center justify-center py-20 text-muted-foreground" role="status">
-        <Loader2 className="mr-2 size-4 animate-spin" aria-hidden="true" />
-        Loading topic…
-      </div>
-    );
+    return <DetailHeaderSkeleton label="Loading topic" />;
   }
 
   if (error || !topic) {

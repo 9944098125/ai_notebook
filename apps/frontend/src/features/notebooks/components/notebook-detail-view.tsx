@@ -3,8 +3,9 @@
 import * as React from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { ArrowLeft, Loader2, Pencil, Star, Trash2 } from 'lucide-react';
+import { ArrowLeft, Pencil, Star, Trash2 } from 'lucide-react';
 
+import { DetailHeaderSkeleton } from '@/components/shared/loading-skeletons';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
@@ -94,12 +95,7 @@ export function NotebookDetailView({ notebookId }: { notebookId: string }) {
   };
 
   if (loading) {
-    return (
-      <div className="flex items-center justify-center py-20 text-muted-foreground" role="status">
-        <Loader2 className="mr-2 size-4 animate-spin" aria-hidden="true" />
-        Loading notebook…
-      </div>
-    );
+    return <DetailHeaderSkeleton label="Loading notebook" />;
   }
 
   if (error || !notebook) {

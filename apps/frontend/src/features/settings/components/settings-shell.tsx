@@ -2,17 +2,9 @@
 
 import * as React from 'react';
 import { useSearchParams } from 'next/navigation';
-import {
-  Bell,
-  FileText,
-  Globe,
-  Loader2,
-  Mail,
-  Palette,
-  Shield,
-  User as UserIcon,
-} from 'lucide-react';
+import { Bell, FileText, Globe, Mail, Palette, Shield, User as UserIcon } from 'lucide-react';
 
+import { SettingsSkeleton } from '@/components/shared/loading-skeletons';
 import { Button } from '@/components/ui/button';
 import { useWorkspace } from '@/features/workspace/workspace-provider';
 import { AccountSection } from './account-section';
@@ -55,12 +47,7 @@ export function SettingsShell() {
   const [activeSection, setActiveSection] = React.useState<SettingsSectionId>(initialSection);
 
   if (loading) {
-    return (
-      <div className="flex items-center justify-center py-20 text-muted-foreground" role="status">
-        <Loader2 className="mr-2 size-4 animate-spin" aria-hidden="true" />
-        <span>Loading account settings…</span>
-      </div>
-    );
+    return <SettingsSkeleton />;
   }
 
   if (error || !user || !preferences) {

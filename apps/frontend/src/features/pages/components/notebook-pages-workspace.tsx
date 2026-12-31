@@ -19,6 +19,7 @@ import {
   X,
 } from 'lucide-react';
 
+import { WorkspacePagesSkeleton } from '@/components/shared/loading-skeletons';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
@@ -1511,17 +1512,7 @@ export function NotebookPagesWorkspace({
   };
 
   if (loadingList) {
-    return (
-      <Card>
-        <CardContent
-          className="flex items-center justify-center py-20 text-muted-foreground"
-          role="status"
-        >
-          <Loader2 className="mr-2 size-4 animate-spin" aria-hidden="true" />
-          Loading pages…
-        </CardContent>
-      </Card>
-    );
+    return <WorkspacePagesSkeleton />;
   }
 
   if (error) {

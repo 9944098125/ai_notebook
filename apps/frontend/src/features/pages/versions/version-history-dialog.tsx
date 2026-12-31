@@ -13,6 +13,7 @@ import {
   X,
 } from 'lucide-react';
 
+import { ListRowsSkeleton, PageSurfaceSkeleton } from '@/components/shared/loading-skeletons';
 import { Button } from '@/components/ui/button';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { Input } from '@/components/ui/input';
@@ -369,13 +370,7 @@ function VersionHistoryDialogContent({
 
             <div className="min-h-0 flex-1 overflow-y-auto p-3">
               {loadingList ? (
-                <div
-                  className="flex items-center justify-center py-12 text-xs text-muted-foreground"
-                  role="status"
-                >
-                  <Loader2 className="mr-2 size-4 animate-spin" aria-hidden="true" />
-                  Loading versions…
-                </div>
+                <ListRowsSkeleton rows={4} label="Loading versions" rowClassName="h-16" />
               ) : listError ? (
                 <div className="space-y-2 rounded-lg border border-destructive/40 bg-destructive/10 p-3 text-xs text-destructive">
                   <p>{listError}</p>
@@ -485,10 +480,7 @@ function VersionHistoryDialogContent({
                 </p>
               </div>
             ) : loadingPreview ? (
-              <div className="flex flex-1 items-center justify-center py-12 text-sm text-muted-foreground">
-                <Loader2 className="mr-2 size-4 animate-spin" aria-hidden="true" />
-                Loading version preview…
-              </div>
+              <PageSurfaceSkeleton label="Loading version preview" />
             ) : previewError ? (
               <div className="space-y-3 rounded-lg border border-destructive/40 bg-destructive/10 p-4 text-sm text-destructive">
                 <p>{previewError}</p>

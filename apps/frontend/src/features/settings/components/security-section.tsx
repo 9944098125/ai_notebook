@@ -6,6 +6,7 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import { CheckCircle2, Loader2, MonitorSmartphone, ShieldCheck, Trash2 } from 'lucide-react';
 import { useForm } from 'react-hook-form';
 
+import { ListRowsSkeleton } from '@/components/shared/loading-skeletons';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
@@ -283,10 +284,7 @@ export function SecuritySection({ user, regional }: SecuritySectionProps) {
           ) : null}
 
           {loadingSessions ? (
-            <div className="flex items-center gap-2 text-sm text-muted-foreground">
-              <Loader2 className="size-4 animate-spin" aria-hidden="true" />
-              Loading sessions…
-            </div>
+            <ListRowsSkeleton rows={3} label="Loading active sessions" rowClassName="h-16" />
           ) : sessions.length === 0 ? (
             <p className="text-sm text-muted-foreground">No active sessions found.</p>
           ) : (
@@ -353,10 +351,10 @@ export function SecuritySection({ user, regional }: SecuritySectionProps) {
             type="button"
             variant={aiEnabled ? 'outline' : 'default'}
             size="sm"
-            disabled={aiSaving}
+            loading={aiSaving}
+            loadingText={aiEnabled ? 'Disabling…' : 'Enabling…'}
             onClick={() => void handleToggleAiPrivacy()}
           >
-            {aiSaving ? <Loader2 className="mr-1.5 size-3.5 animate-spin" /> : null}
             {aiEnabled ? 'Disable AI' : 'Enable AI'}
           </Button>
         </CardContent>

@@ -3,6 +3,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import type { Editor } from '@tiptap/react';
 import { Blocks, Loader2, Pencil, Plus, Search, Trash2 } from 'lucide-react';
+import { ListRowsSkeleton } from '@/components/shared/loading-skeletons';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -214,10 +215,7 @@ export function ReusableBlocksDialog({ open, editor, onClose }: ReusableBlocksDi
 
         <div className="max-h-64 space-y-2 overflow-y-auto pr-1">
           {loading ? (
-            <div className="flex items-center justify-center py-6 text-xs text-muted-foreground">
-              <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-              Loading reusable blocks...
-            </div>
+            <ListRowsSkeleton rows={3} label="Loading reusable blocks" rowClassName="h-14" />
           ) : blocks.length === 0 ? (
             <div className="rounded-md border border-dashed border-border py-6 text-center text-xs text-muted-foreground">
               No reusable blocks found.
