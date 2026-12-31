@@ -2,6 +2,8 @@
 
 This file defines mandatory conventions for all AI coding agents working in the **Souvenir** repository.
 
+> Detailed domain, security, editor, and workflow rules are maintained in [`.agents/AGENT_RULES.md`](./.agents/AGENT_RULES.md) (indexed in [`.agents/README.md`](./.agents/README.md)).
+
 ## 1. Project Overview
 
 **Souvenir** is an AI-powered digital notebook and productivity application structured as a clean, strict-TypeScript **pnpm** monorepo with completely separated frontend and backend applications.

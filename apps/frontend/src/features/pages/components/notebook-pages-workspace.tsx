@@ -2404,6 +2404,30 @@ export function NotebookPagesWorkspace({
         pages={pages}
         activePageId={activePageId}
         editor={editorInstance}
+        onSelectPage={selectPageById}
+        onFlushPageSave={async (targetPageId) => {
+          const coordinator = coordinatorRef.current;
+          if (!coordinator) return { ok: true };
+          await coordinator.flushPage(targetPageId);
+          const snap = coordinator.getSnapshot(targetPageId);
+          if (snap?.status === 'conflict') {
+            return {
+              ok: false,
+              conflict: true,
+              error:
+                'Revision conflict (HTTP 409) detected while saving. Local draft preserved — resolve conflict in the top bar.',
+            };
+          }
+          if (snap?.status === 'error') {
+            return {
+              ok: false,
+              error:
+                snap.lastError ??
+                'Save failed. Changes are preserved in your local draft for retry.',
+            };
+          }
+          return { ok: true };
+        }}
         onClose={() => setNotebookAiOpen(false)}
       />
     </section>

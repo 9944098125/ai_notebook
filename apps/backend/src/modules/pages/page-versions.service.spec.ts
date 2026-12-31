@@ -455,4 +455,23 @@ describe('PageVersionsService', () => {
       h.service.listVersions(OWNER_A.toString(), 'bad-id', PAGE_1.toString(), {}),
     ).rejects.toBeInstanceOf(AppException);
   });
+
+  it('handles Mongoose-like subdocuments with circular parent references in snapshot hashing', async () => {
+    const h = buildHarness();
+    const headerSubdoc: Record<string, unknown> = {
+      mode: 'inherit',
+      text: '',
+      alignment: 'left',
+      toObject: () => ({ mode: 'inherit', text: '', alignment: 'left' }),
+    };
+    const page = makePageRecord({ headerOverride: headerSubdoc });
+    headerSubdoc.$__parent = page;
+
+    h.versionModel.findOne.mockReturnValueOnce(createQueryChain(null));
+    h.versionModel.create.mockResolvedValueOnce(makeVersionRecord({ _id: VERSION_1 }));
+    h.versionModel.find.mockReturnValueOnce(createQueryChain([]));
+
+    const created = await h.service.captureAutomaticSnapshot(page as never, 'auto_edit');
+    expect(created).not.toBeNull();
+  });
 });

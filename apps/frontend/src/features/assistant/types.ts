@@ -53,9 +53,21 @@ export interface AiContextSelection {
   topicIds: string[];
   notebookIds: string[];
   pageIds: string[];
+  activePageId?: string;
   selectedText?: string;
   includeImages?: boolean;
 }
+
+export type PageEditOperation =
+  | { op: 'clear_page' }
+  | { op: 'replace_all'; markdown: string }
+  | { op: 'insert_heading'; level?: number; text: string }
+  | { op: 'insert_content'; markdown: string }
+  | { op: 'insert_below_heading'; headingText: string; markdown: string }
+  | { op: 'remove_heading'; headingText: string }
+  | { op: 'remove_paragraph'; paragraphIndex?: number; matchText?: string }
+  | { op: 'replace_paragraph'; paragraphIndex?: number; matchText?: string; markdown: string }
+  | { op: 'replace_text'; targetText: string; replacementText: string };
 
 export interface AiContextDisclosure {
   topics: Array<{ id: string; title: string }>;
@@ -133,7 +145,10 @@ export interface AiMessage {
     title?: string;
     relatedNotes?: AiRelatedNote[];
     planId?: string;
-    operations?: AiPlanOperation[];
+    targetPageNumber?: number | null;
+    requiresConfirmation?: boolean;
+    clarificationNeeded?: string | null;
+    operations?: AiPlanOperation[] | PageEditOperation[];
   } | null;
   contextDisclosure: AiContextDisclosure | null;
   model: string | null;

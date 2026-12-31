@@ -1,0 +1,13 @@
+#!/usr/bin/env sh
+set -eu
+
+echo "[husky:pre-commit] Checking all workspace projects in apps/..."
+
+pnpm format:check
+pnpm -r typecheck
+pnpm -r lint
+pnpm -r test
+pnpm -r build
+pnpm security:check-frontend-bundle
+
+echo "[husky:pre-commit] All checks and builds passed."

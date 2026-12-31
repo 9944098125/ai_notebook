@@ -62,22 +62,56 @@ function isTransactionUnsupportedError(error: unknown): boolean {
   );
 }
 
-function canonicalStringify(value: unknown): string {
+function canonicalStringify(value: unknown, seen = new WeakSet<object>()): string {
   if (value === null || typeof value !== 'object') {
     return JSON.stringify(value);
   }
-  if (Array.isArray(value)) {
-    return `[${value.map((item) => canonicalStringify(item)).join(',')}]`;
+  if (value instanceof Date) {
+    return JSON.stringify(value.toISOString());
   }
-  const rec = value as Record<string, unknown>;
+  if (value instanceof Types.ObjectId) {
+    return JSON.stringify(value.toString());
+  }
+  if (seen.has(value)) {
+    return 'null';
+  }
+  seen.add(value);
+  const maybeDoc = value as { toObject?: () => unknown };
+  const normalized = typeof maybeDoc.toObject === 'function' ? maybeDoc.toObject() : value;
+  if (normalized === null || typeof normalized !== 'object') {
+    return JSON.stringify(normalized);
+  }
+  if (Array.isArray(normalized)) {
+    return `[${normalized.map((item) => canonicalStringify(item, seen)).join(',')}]`;
+  }
+  const rec = normalized as Record<string, unknown>;
   const keys = Object.keys(rec).sort();
   return `{${keys
-    .filter((k) => rec[k] !== undefined)
-    .map((k) => `${JSON.stringify(k)}:${canonicalStringify(rec[k])}`)
+    .filter((k) => rec[k] !== undefined && !k.startsWith('$'))
+    .map((k) => `${JSON.stringify(k)}:${canonicalStringify(rec[k], seen)}`)
     .join(',')}}`;
 }
 
+function toPlainHeaderFooter(
+  raw: PageVersionSettings['headerOverride'] | undefined,
+): PageVersionSettings['headerOverride'] | undefined {
+  if (!raw || typeof raw !== 'object') return undefined;
+  const maybeDoc = raw as unknown as { toObject?: () => unknown };
+  const plain =
+    typeof maybeDoc.toObject === 'function'
+      ? (maybeDoc.toObject() as PageVersionSettings['headerOverride'])
+      : raw;
+  if (!plain || typeof plain !== 'object') return undefined;
+  return {
+    mode: plain.mode,
+    text: plain.text ?? '',
+    align: plain.align ?? 'left',
+  };
+}
+
 export function extractPageSettingsSnapshot(page: NotebookPageDocument): PageVersionSettings {
+  const headerOverride = toPlainHeaderFooter(page.headerOverride);
+  const footerOverride = toPlainHeaderFooter(page.footerOverride);
   return {
     title: page.title,
     width: page.width,
@@ -87,8 +121,8 @@ export function extractPageSettingsSnapshot(page: NotebookPageDocument): PageVer
     backgroundType: page.backgroundType,
     backgroundColor: page.backgroundColor,
     showPageNumber: Boolean(page.showPageNumber),
-    ...(page.headerOverride ? { headerOverride: page.headerOverride } : {}),
-    ...(page.footerOverride ? { footerOverride: page.footerOverride } : {}),
+    ...(headerOverride ? { headerOverride } : {}),
+    ...(footerOverride ? { footerOverride } : {}),
   };
 }
 

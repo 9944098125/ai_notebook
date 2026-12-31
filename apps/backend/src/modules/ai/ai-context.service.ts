@@ -10,6 +10,10 @@ import { extractSearchableFieldsFromDocument } from '../search/utils/search-text
 import { Topic } from '../topics/schemas/topic.schema';
 import { AI_MAX_CONTEXT_CHARS, type AiScope } from './ai.constants';
 import type { AiContextDisclosureDto, AiContextSelectionDto } from './dto/ai.dto';
+import {
+  extractStructuredTiptapOutline,
+  resolveReferencedPageIds,
+} from './utils/ai-context-extractor.util';
 
 export interface AssembledAiContext {
   contextText: string;
@@ -41,15 +45,20 @@ export class AiContextService {
     selection?: AiContextSelectionDto,
     scope: AiScope = 'global',
     scopedNotebookId?: string | null,
+    prompt?: string,
   ): Promise<AssembledAiContext> {
     const ownerOid = toObjectId(ownerId, 'ownerId');
     const topicIds = Array.from(new Set(selection?.topicIds ?? []));
     const notebookIds = Array.from(new Set(selection?.notebookIds ?? []));
-    const pageIds = Array.from(new Set(selection?.pageIds ?? []));
+    const explicitPageIds = Array.from(new Set(selection?.pageIds ?? []));
+    const activePageId = selection?.activePageId ?? null;
     const includeImages = Boolean(selection?.includeImages);
     const hasSelectedText = Boolean(selection?.selectedText?.trim());
 
-    if (scope === 'global' && (pageIds.length > 0 || hasSelectedText || includeImages)) {
+    if (
+      scope === 'global' &&
+      (explicitPageIds.length > 0 || hasSelectedText || includeImages || Boolean(activePageId))
+    ) {
       throw new AppException(
         ApiErrorCode.FORBIDDEN,
         'Global Assistant cannot access individual notebook page contents, selected text, or page images. Use the Notebook Assistant inside that notebook.',
@@ -168,9 +177,61 @@ export class AiContextService {
       }
     }
 
-    // 3. Pages (Notebook scope only, strictly verified against ownerId AND scopedNotebookId).
-    if (pageIds.length > 0 && scopedNotebookId) {
-      const pageOids = pageIds.map((id) => toObjectId(id, 'pageId'));
+    // 3. Notebook scope: always load active notebook metadata, page index, and resolved page content + canvas objects.
+    let targetPageIds = [...explicitPageIds];
+    if (scope === 'notebook' && scopedNotebookId) {
+      const notebookOid = toObjectId(scopedNotebookId, 'notebookId');
+      const [activeNb, allNotebookPages] = await Promise.all([
+        this.notebookModel
+          .findOne({ _id: notebookOid, ownerId: ownerOid })
+          .select('_id title subtitle description')
+          .lean()
+          .exec(),
+        this.pageModel
+          .find({ ownerId: ownerOid, notebookId: notebookOid })
+          .sort({ pageNumber: 1 })
+          .select('_id title pageNumber orientation backgroundType')
+          .lean()
+          .exec(),
+      ]);
+
+      if (activeNb && !disclosedNotebooks.some((n) => n.id === activeNb._id.toString())) {
+        disclosedNotebooks.push({ id: activeNb._id.toString(), title: activeNb.title });
+        appendSection(
+          `Active Notebook: ${activeNb.title}`,
+          [
+            activeNb.subtitle ? `Subtitle: ${activeNb.subtitle}` : '',
+            activeNb.description ? `Description: ${activeNb.description}` : '',
+            `Total Pages: ${allNotebookPages.length}`,
+            allNotebookPages.length > 0
+              ? `Pages Index:\n${allNotebookPages
+                  .map(
+                    (p) =>
+                      `- Page ${p.pageNumber}: "${p.title}" (id: ${p._id.toString()}, ${p.orientation}, ${p.backgroundType})`,
+                  )
+                  .join('\n')}`
+              : 'Pages Index: (no pages yet)',
+          ]
+            .filter(Boolean)
+            .join('\n'),
+        );
+      }
+
+      if (targetPageIds.length === 0 && allNotebookPages.length > 0) {
+        targetPageIds = resolveReferencedPageIds(
+          prompt,
+          allNotebookPages.map((p) => ({
+            id: p._id.toString(),
+            pageNumber: p.pageNumber,
+            title: p.title,
+          })),
+          activePageId,
+        );
+      }
+    }
+
+    if (targetPageIds.length > 0 && scopedNotebookId) {
+      const pageOids = targetPageIds.map((id) => toObjectId(id, 'pageId'));
       const notebookOid = toObjectId(scopedNotebookId, 'notebookId');
       const pages = await this.pageModel
         .find({ _id: { $in: pageOids }, ownerId: ownerOid, notebookId: notebookOid })
@@ -179,7 +240,7 @@ export class AiContextService {
         .lean()
         .exec();
 
-      if (pages.length !== pageIds.length) {
+      if (pages.length !== targetPageIds.length) {
         throw new AppException(
           ApiErrorCode.NOT_FOUND,
           'One or more selected pages were not found in this notebook.',
@@ -187,20 +248,31 @@ export class AiContextService {
         );
       }
 
-      const imageMetaByPage = new Map<string, string[]>();
-      if (includeImages) {
-        const objects = await this.pageObjectModel
-          .find({ ownerId: ownerOid, pageId: { $in: pageOids }, type: 'image' })
-          .select('pageId alt caption')
-          .lean()
-          .exec();
-        for (const obj of objects) {
-          const key = obj.pageId.toString();
-          const list = imageMetaByPage.get(key) ?? [];
+      const canvasSummaryByPage = new Map<string, string[]>();
+      const objects = await this.pageObjectModel
+        .find({ ownerId: ownerOid, pageId: { $in: pageOids } })
+        .sort({ zIndex: 1 })
+        .select('pageId type alt caption shape ink widthMm heightMm xMm yMm')
+        .lean()
+        .exec();
+
+      for (const obj of objects) {
+        const key = obj.pageId.toString();
+        const list = canvasSummaryByPage.get(key) ?? [];
+        if (obj.type === 'image') {
           const label = [obj.alt?.trim(), obj.caption?.trim()].filter(Boolean).join(' — ');
-          if (label) list.push(label);
-          imageMetaByPage.set(key, list);
+          list.push(
+            `Image (${Math.round(obj.widthMm)}x${Math.round(obj.heightMm)}mm${label ? `: ${label}` : ''})`,
+          );
+        } else if (obj.type === 'ink') {
+          const pointCount = Array.isArray(obj.ink?.points) ? obj.ink.points.length : 0;
+          const tool = obj.ink?.tool ?? 'pen';
+          list.push(`Handwriting/Ink (${tool}, ${pointCount} point(s))`);
+        } else if (obj.type === 'shape') {
+          const kind = obj.shape?.kind ?? 'shape';
+          list.push(`Shape (${kind}, ${Math.round(obj.widthMm)}x${Math.round(obj.heightMm)}mm)`);
         }
+        canvasSummaryByPage.set(key, list);
       }
 
       for (const page of pages) {
@@ -211,20 +283,33 @@ export class AiContextService {
           pageNumber: page.pageNumber,
         });
         const extracted = extractSearchableFieldsFromDocument(page.document);
-        const parts = [extracted.plainText];
+        const structuredOutline = extractStructuredTiptapOutline(page.document);
+        const parts: string[] = [];
+
+        if (structuredOutline) {
+          parts.push(`Text & Rich Content:\n${structuredOutline}`);
+        } else if (extracted.plainText) {
+          parts.push(`Text Content:\n${extracted.plainText}`);
+        } else {
+          parts.push('Text Content: (empty)');
+        }
+
         if (extracted.recognizedText) {
-          parts.push(`Recognized Handwriting: ${extracted.recognizedText}`);
+          parts.push(`Recognized Handwriting (OCR): ${extracted.recognizedText}`);
         }
-        if (includeImages) {
-          const imgLabels = imageMetaByPage.get(page._id.toString()) ?? [];
-          if (imgLabels.length > 0) {
-            parts.push(`Image Captions/Alt: ${imgLabels.join('; ')}`);
-          }
-          if (extracted.inlineAssetKeywords) {
-            parts.push(`Inline Media: ${extracted.inlineAssetKeywords}`);
-          }
+
+        const canvasLabels = canvasSummaryByPage.get(page._id.toString()) ?? [];
+        if (canvasLabels.length > 0) {
+          parts.push(`Canvas & Positioned Objects: ${canvasLabels.join('; ')}`);
         }
-        appendSection(`Page ${page.pageNumber}: ${page.title}`, parts.filter(Boolean).join('\n'));
+        if (includeImages && extracted.inlineAssetKeywords) {
+          parts.push(`Inline Media: ${extracted.inlineAssetKeywords}`);
+        }
+
+        appendSection(
+          `Page ${page.pageNumber}: ${page.title} (id: ${page._id.toString()})`,
+          parts.join('\n'),
+        );
       }
     }
 

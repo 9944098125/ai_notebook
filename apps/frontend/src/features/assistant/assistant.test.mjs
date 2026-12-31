@@ -5,6 +5,7 @@ import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 import { WORKSPACE_NAV_ITEMS } from '../../config/navigation.ts';
+import { applyPageEditOperations } from './editor-mutations.ts';
 import {
   GLOBAL_AI_STARTER_PROMPTS,
   NOTEBOOK_AI_STARTER_PROMPTS,
@@ -85,4 +86,96 @@ test('notebook assistant mutations require explicit confirmation and voice contr
   // TTS supports AbortController cancellation during loading/playback
   assert.equal(voiceControlsSrc.includes('AbortController'), true);
   assert.equal(voiceControlsSrc.includes('Cancel audio generation'), true);
+});
+
+test('applyPageEditOperations executes direct Tiptap mutations and preserves unrelated content', () => {
+  const calls = [];
+  const docNodes = [
+    { type: { name: 'heading' }, nodeSize: 10, textContent: 'Java FSD' },
+    { type: { name: 'paragraph' }, nodeSize: 20, textContent: 'First paragraph.' },
+    { type: { name: 'paragraph' }, nodeSize: 22, textContent: 'Second paragraph.' },
+  ];
+
+  const makeChain = () => {
+    const chain = {
+      focus: () => chain,
+      clearContent: (v) => {
+        calls.push(['clearContent', v]);
+        return chain;
+      },
+      setContent: (doc) => {
+        calls.push(['setContent', doc]);
+        return chain;
+      },
+      insertContentAt: (pos, content) => {
+        calls.push(['insertContentAt', pos, content]);
+        return chain;
+      },
+      deleteRange: (range) => {
+        calls.push(['deleteRange', range]);
+        return chain;
+      },
+      run: () => true,
+    };
+    return chain;
+  };
+
+  const mockEditor = {
+    state: {
+      doc: {
+        content: { size: 52 },
+        textContent: 'Java FSD First paragraph. Second paragraph.',
+        forEach: (cb) => {
+          let offset = 0;
+          for (const n of docNodes) {
+            cb(n, offset);
+            offset += n.nodeSize;
+          }
+        },
+      },
+    },
+    chain: makeChain,
+  };
+
+  const res1 = applyPageEditOperations(mockEditor, [
+    { op: 'clear_page' },
+    { op: 'insert_heading', level: 1, text: 'Java FSD' },
+  ]);
+  assert.equal(res1.appliedCount, 2);
+  assert.equal(calls[0]?.[0], 'clearContent');
+  assert.equal(calls[1]?.[0], 'insertContentAt');
+
+  const res2 = applyPageEditOperations(mockEditor, [
+    { op: 'remove_heading', headingText: 'Java FSD' },
+    { op: 'replace_paragraph', paragraphIndex: 2, markdown: 'Simple English.' },
+  ]);
+  assert.equal(res2.appliedCount, 2);
+  assert.deepEqual(calls[2], ['deleteRange', { from: 0, to: 10 }]);
+  assert.deepEqual(calls[3]?.[1], { from: 30, to: 52 });
+
+  const missing = applyPageEditOperations(mockEditor, [
+    { op: 'remove_heading', headingText: 'Nonexistent Heading' },
+  ]);
+  assert.ok(missing.error?.includes('Could not find heading'));
+
+  const notebookDrawerSrc = fs.readFileSync(
+    path.join(__dirname, 'components/notebook-assistant-drawer.tsx'),
+    'utf8',
+  );
+  assert.equal(notebookDrawerSrc.includes('onFlushPageSave'), true);
+  assert.equal(notebookDrawerSrc.includes('activePageId'), true);
+});
+
+test('response-renderer sanitizes raw JSON fallback for empty/malformed global_crud responses', () => {
+  const rendererSrc = fs.readFileSync(
+    path.join(__dirname, 'components/response-renderer.tsx'),
+    'utf8',
+  );
+  assert.equal(rendererSrc.includes('sanitizeDisplayContent'), true);
+  assert.equal(
+    rendererSrc.includes(
+      'No workspace changes were made because no supported action was identified.',
+    ),
+    true,
+  );
 });

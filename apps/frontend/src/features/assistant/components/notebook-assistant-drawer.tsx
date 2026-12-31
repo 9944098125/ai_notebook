@@ -44,7 +44,9 @@ import type {
   AiSummaryStyle,
   AiTaskType,
   AiWritingAction,
+  PageEditOperation,
 } from '../types';
+import { applyPageEditOperations } from '../editor-mutations';
 import {
   NOTEBOOK_AI_STARTER_PROMPTS,
   NOTEBOOK_AI_TASK_OPTIONS,
@@ -74,6 +76,10 @@ interface NotebookAssistantDrawerProps {
   pages: NotebookPageSummary[];
   activePageId: string | null;
   editor: Editor | null;
+  onSelectPage?: (pageId: string) => void;
+  onFlushPageSave?: (
+    pageId: string,
+  ) => Promise<{ ok: boolean; conflict?: boolean; error?: string }>;
   onClose: () => void;
 }
 
@@ -84,6 +90,8 @@ export function NotebookAssistantDrawer({
   pages,
   activePageId,
   editor,
+  onSelectPage,
+  onFlushPageSave,
   onClose,
 }: NotebookAssistantDrawerProps) {
   const { preferences } = useWorkspace();
@@ -115,6 +123,72 @@ export function NotebookAssistantDrawer({
   const [pendingMutation, setPendingMutation] = React.useState<PendingMutationPreview | null>(null);
 
   const abortRef = React.useRef<AbortController | null>(null);
+  const editorRef = React.useRef<Editor | null>(editor);
+  const activePageIdRef = React.useRef<string | null>(activePageId);
+
+  React.useEffect(() => {
+    editorRef.current = editor;
+  }, [editor]);
+
+  React.useEffect(() => {
+    activePageIdRef.current = activePageId;
+  }, [activePageId]);
+
+  const executePageEditPlan = React.useCallback(
+    async (targetPageNumber: number | null, operations: PageEditOperation[]): Promise<void> => {
+      if (operations.length === 0) return;
+
+      const resolvedPage =
+        (typeof targetPageNumber === 'number'
+          ? pages.find((p) => p.pageNumber === targetPageNumber)
+          : null) ??
+        pages.find((p) => p.id === activePageIdRef.current) ??
+        pages[0] ??
+        null;
+
+      if (!resolvedPage) {
+        setError('Could not resolve target page in this notebook.');
+        return;
+      }
+
+      if (resolvedPage.id !== activePageIdRef.current && onSelectPage) {
+        onSelectPage(resolvedPage.id);
+        await new Promise((resolve) => window.setTimeout(resolve, 140));
+      }
+
+      const activeEditor = editorRef.current;
+      if (!activeEditor) {
+        setError(`Page ${resolvedPage.pageNumber} editor is unavailable.`);
+        return;
+      }
+
+      const execResult = applyPageEditOperations(activeEditor, operations);
+      if (execResult.error) {
+        setError(execResult.error);
+        return;
+      }
+      if (execResult.appliedCount === 0) {
+        setError('No matching content changes were applied.');
+        return;
+      }
+
+      if (onFlushPageSave) {
+        const saveRes = await onFlushPageSave(resolvedPage.id);
+        if (!saveRes.ok) {
+          setError(
+            saveRes.error ??
+              `Page ${resolvedPage.pageNumber} edited locally, but saving failed. Draft preserved.`,
+          );
+          return;
+        }
+      }
+
+      setFeedback(
+        `Page ${resolvedPage.pageNumber} (${resolvedPage.title}) updated & saved: ${execResult.descriptions.join('; ')}.`,
+      );
+    },
+    [onFlushPageSave, onSelectPage, pages],
+  );
 
   React.useEffect(() => {
     if (!open) return;
@@ -235,6 +309,7 @@ export function NotebookAssistantDrawer({
           topicIds: [],
           notebookIds: [],
           pageIds: selectedPageIds,
+          ...(activePageId ? { activePageId } : {}),
           ...(capturedSelection?.text ? { selectedText: capturedSelection.text } : {}),
           includeImages,
         },
@@ -247,20 +322,36 @@ export function NotebookAssistantDrawer({
         chosenTask === 'diagram' ||
         chosenTask === 'content_mutation';
 
-      if (expectsJson) {
-        const res = await sendAiMessage(targetConversationId, payload, controller.signal);
-        setMessages((prev) => [...prev, res.userMessage, res.assistantMessage]);
-
-        if (res.assistantMessage.structuredData?.kind === 'content_mutation') {
+      const handleStructuredResponse = async (assistantMessage: AiMessage) => {
+        const data = assistantMessage.structuredData;
+        if (!data) return;
+        if (data.kind === 'page_edit') {
+          const ops = Array.isArray(data.operations)
+            ? (data.operations as PageEditOperation[])
+            : [];
+          const targetPageNumber =
+            typeof data.targetPageNumber === 'number' ? data.targetPageNumber : null;
+          const requiresConfirmation = Boolean(data.requiresConfirmation);
+          if (!requiresConfirmation && ops.length > 0) {
+            await executePageEditPlan(targetPageNumber, ops);
+          }
+        } else if (data.kind === 'content_mutation') {
           setPendingMutation({
-            mode: (res.assistantMessage.structuredData.mode as AiMutationMode) ?? mutationMode,
+            mode: (data.mode as AiMutationMode) ?? mutationMode,
             originalText: capturedSelection?.text ?? '',
-            proposedText: String(res.assistantMessage.structuredData.proposedText ?? ''),
+            proposedText: String(data.proposedText ?? ''),
             from: capturedSelection?.from,
             to: capturedSelection?.to,
           });
         }
+      };
+
+      if (expectsJson) {
+        const res = await sendAiMessage(targetConversationId, payload, controller.signal);
+        setMessages((prev) => [...prev, res.userMessage, res.assistantMessage]);
+        await handleStructuredResponse(res.assistantMessage);
       } else {
+        let doneRes: { userMessage: AiMessage; assistantMessage: AiMessage } | null = null;
         await streamAiMessage(
           targetConversationId,
           payload,
@@ -269,10 +360,16 @@ export function NotebookAssistantDrawer({
             onDone: (res) => {
               setStreamingText('');
               setMessages((prev) => [...prev, res.userMessage, res.assistantMessage]);
+              doneRes = res;
             },
           },
           controller.signal,
         );
+        if (doneRes) {
+          await handleStructuredResponse(
+            (doneRes as { assistantMessage: AiMessage }).assistantMessage,
+          );
+        }
       }
 
       if (!overridePrompt) setPrompt('');
@@ -485,8 +582,8 @@ export function NotebookAssistantDrawer({
           <span className="flex items-center gap-1">
             <Info className="size-3 text-primary" />
             {selectedPageIds.length === 0 && !capturedSelection
-              ? 'No page content selected yet.'
-              : `Sending ${selectedPageIds.length} page(s)${capturedSelection ? ' + selection' : ''} to OpenRouter.`}
+              ? 'Active notebook & pages auto-connected (or pin specific pages).'
+              : `Pinned ${selectedPageIds.length} page(s)${capturedSelection ? ' + selection' : ''} (+ auto-resolved refs).`}
           </span>
           <label className="flex cursor-pointer items-center gap-1">
             <input

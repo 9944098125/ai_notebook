@@ -145,6 +145,37 @@ function SafeTextLines({ text }: { text: string }) {
   );
 }
 
+function sanitizeDisplayContent(raw: string): string {
+  const trimmed = raw.trim();
+  if (!trimmed.startsWith('{') && !trimmed.startsWith('```json')) {
+    return raw;
+  }
+  const stripped = trimmed
+    .replace(/^```json\s*/i, '')
+    .replace(/^```\s*/i, '')
+    .replace(/```\s*$/i, '')
+    .trim();
+  if (!stripped.startsWith('{')) return raw;
+  try {
+    const parsed: unknown = JSON.parse(stripped);
+    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+      const rec = parsed as Record<string, unknown>;
+      if (typeof rec.summary === 'string' && rec.summary.trim()) {
+        return rec.summary.trim();
+      }
+      if (typeof rec.explanation === 'string' && rec.explanation.trim()) {
+        return rec.explanation.trim();
+      }
+      if (Array.isArray(rec.operations) && rec.operations.length === 0) {
+        return 'No workspace changes were made because no supported action was identified.';
+      }
+    }
+  } catch {
+    return raw;
+  }
+  return raw;
+}
+
 export function ResponseRenderer({
   message,
   onCopy,
@@ -153,6 +184,10 @@ export function ResponseRenderer({
   onAudioError,
 }: ResponseRendererProps) {
   const structured = message.structuredData;
+  const displayContent = React.useMemo(
+    () => sanitizeDisplayContent(message.content),
+    [message.content],
+  );
   const mermaidCode =
     structured?.kind === 'diagram' &&
     typeof structured.mermaid === 'string' &&
@@ -175,12 +210,12 @@ export function ResponseRenderer({
     if (mermaidCode) {
       return `\`\`\`mermaid\n${mermaidCode}\n\`\`\``;
     }
-    return message.content;
-  }, [message.content, mermaidCode, structured]);
+    return displayContent;
+  }, [displayContent, mermaidCode, structured]);
 
   return (
     <div className="space-y-2">
-      <SafeTextLines text={message.content} />
+      <SafeTextLines text={displayContent} />
 
       {structured?.kind === 'flashcards' && Array.isArray(structured.cards) ? (
         <FlashcardsBlock cards={structured.cards} />

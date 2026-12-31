@@ -59,6 +59,11 @@ export class AiContextSelectionDto {
   @IsMongoId({ each: true })
   pageIds?: string[];
 
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsMongoId()
+  activePageId?: string;
+
   @ApiPropertyOptional({ maxLength: AI_MAX_SELECTED_TEXT_LENGTH })
   @IsOptional()
   @IsString()

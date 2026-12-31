@@ -458,6 +458,7 @@ export class AiService {
       dto.context,
       scope,
       scopedNotebookId,
+      dto.prompt,
     );
 
     const priorMessages = await this.messageModel
@@ -469,7 +470,7 @@ export class AiService {
       .exec();
     priorMessages.reverse();
 
-    const { messages, expectsJson } = buildAiMessages({
+    const { messages, expectsJson, isPageEdit } = buildAiMessages({
       scope,
       taskType,
       mutationMode: dto.mutationMode,
@@ -525,7 +526,12 @@ export class AiService {
     // in case the user disabled AI while the provider call was in flight.
     await this.assertAiEnabled(ownerId);
 
-    const validated = validateStructuredAiOutput(taskType, aiResult.content, dto.mutationMode);
+    const validated = validateStructuredAiOutput(
+      taskType,
+      aiResult.content,
+      dto.mutationMode,
+      isPageEdit,
+    );
     let finalStructuredData = validated.structuredData;
     if (relatedNotes.length > 0) {
       finalStructuredData = {

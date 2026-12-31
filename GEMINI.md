@@ -1,6 +1,6 @@
 # GEMINI.md — Souvenir Agent Instructions
 
-Follow all rules in [AGENTS.md](./AGENTS.md) and [REPO_RULES.md](./REPO_RULES.md).
+Follow all rules in [AGENTS.md](./AGENTS.md), [REPO_RULES.md](./REPO_RULES.md), and [`.agents/AGENT_RULES.md`](./.agents/AGENT_RULES.md).
 
 ## Quick Operational Summary
 

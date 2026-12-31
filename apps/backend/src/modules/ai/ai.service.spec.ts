@@ -11,7 +11,12 @@ import { AiContextService } from './ai-context.service';
 import { AiPlansService } from './ai-plans.service';
 import { AiService } from './ai.service';
 import {
+  extractStructuredTiptapOutline,
+  resolveReferencedPageIds,
+} from './utils/ai-context-extractor.util';
+import {
   buildAiMessages,
+  isNotebookPageEditIntent,
   sanitizeMermaidDiagram,
   validateStructuredAiOutput,
 } from './utils/ai-prompt-builder.util';
@@ -216,6 +221,11 @@ describe('AiContextService', () => {
         select: jest.fn().mockReturnThis(),
         lean: jest.fn().mockReturnThis(),
         exec: jest.fn().mockResolvedValue([]),
+      }),
+      findOne: jest.fn().mockReturnValue({
+        select: jest.fn().mockReturnThis(),
+        lean: jest.fn().mockReturnThis(),
+        exec: jest.fn().mockResolvedValue(null),
       }),
     };
 
@@ -650,5 +660,173 @@ describe('AiService & AiPlansService', () => {
       code: 'AI_DISABLED',
       status: 403,
     });
+  });
+
+  it('auto-retrieves active notebook pages, structured outline, and canvas objects while blocking global access', async () => {
+    const p1Id = new Types.ObjectId().toString();
+    const p2Id = new Types.ObjectId().toString();
+
+    const outline = extractStructuredTiptapOutline({
+      type: 'doc',
+      content: [
+        { type: 'heading', attrs: { level: 1 }, content: [{ type: 'text', text: 'Java FSD' }] },
+        { type: 'paragraph', content: [{ type: 'text', text: 'First paragraph.' }] },
+        { type: 'paragraph', content: [{ type: 'text', text: 'Second paragraph.' }] },
+      ],
+    });
+    expect(outline).toContain('[H1] Java FSD');
+    expect(outline).toContain('[P1] First paragraph.');
+    expect(outline).toContain('[P2] Second paragraph.');
+
+    const resolved = resolveReferencedPageIds(
+      'Compare page 1 and page 2',
+      [
+        { id: p1Id, pageNumber: 1, title: 'Intro' },
+        { id: p2Id, pageNumber: 2, title: 'OOPS' },
+      ],
+      p1Id,
+    );
+    expect(resolved).toEqual([p1Id, p2Id]);
+
+    expect(
+      isNotebookPageEditIntent(
+        'notebook',
+        'chat',
+        'Remove the existing text in Page 1 and add a heading called Java FSD',
+      ),
+    ).toBe(true);
+    expect(isNotebookPageEditIntent('notebook', 'chat', 'Explain the content in Page 1')).toBe(
+      false,
+    );
+
+    const { messages, expectsJson, isPageEdit } = buildAiMessages({
+      scope: 'notebook',
+      taskType: 'chat',
+      prompt: 'Remove the heading Java FSD',
+      contextText: '[Page 1]\n[H1] Java FSD',
+      history: [],
+    });
+    expect(expectsJson).toBe(true);
+    expect(isPageEdit).toBe(true);
+    expect(messages[0]?.content).toContain('HAVE full read access');
+    expect(messages[0]?.content).not.toContain('cannot directly edit');
+
+    const parsedEdit = validateStructuredAiOutput(
+      'chat',
+      JSON.stringify({
+        explanation: 'Removed heading Java FSD on Page 1.',
+        targetPageNumber: 1,
+        requiresConfirmation: false,
+        operations: [{ op: 'remove_heading', headingText: 'Java FSD' }],
+      }),
+      undefined,
+      true,
+    );
+    expect(parsedEdit.structuredData?.kind).toBe('page_edit');
+    expect((parsedEdit.structuredData?.operations as unknown[]).length).toBe(1);
+
+    const mockChain = (val: unknown) => ({
+      sort: jest.fn().mockReturnThis(),
+      select: jest.fn().mockReturnThis(),
+      lean: jest.fn().mockReturnThis(),
+      exec: jest.fn().mockResolvedValue(val),
+    });
+
+    const ctx = new AiContextService(
+      { find: jest.fn().mockReturnValue(mockChain([])) } as never,
+      {
+        findOne: jest.fn().mockReturnValue(
+          mockChain({
+            _id: new Types.ObjectId(nbId),
+            title: 'Java Notebook',
+            subtitle: '',
+            description: '',
+          }),
+        ),
+      } as never,
+      {
+        find: jest
+          .fn()
+          .mockReturnValueOnce(
+            mockChain([
+              {
+                _id: new Types.ObjectId(p1Id),
+                title: 'Page 1',
+                pageNumber: 1,
+                orientation: 'portrait',
+                backgroundType: 'plain',
+              },
+            ]),
+          )
+          .mockReturnValueOnce(
+            mockChain([
+              {
+                _id: new Types.ObjectId(p1Id),
+                notebookId: new Types.ObjectId(nbId),
+                title: 'Page 1',
+                pageNumber: 1,
+                document: {
+                  type: 'doc',
+                  content: [
+                    {
+                      type: 'paragraph',
+                      content: [{ type: 'text', text: 'Java is an OOPS language.' }],
+                    },
+                  ],
+                },
+              },
+            ]),
+          ),
+      } as never,
+      {
+        find: jest.fn().mockReturnValue(
+          mockChain([
+            {
+              pageId: new Types.ObjectId(p1Id),
+              type: 'shape',
+              shape: { kind: 'rect' },
+              widthMm: 30,
+              heightMm: 20,
+              xMm: 10,
+              yMm: 10,
+            },
+          ]),
+        ),
+      } as never,
+    );
+
+    const assembled = await ctx.assembleContext(
+      ownerId,
+      { topicIds: [], notebookIds: [], pageIds: [], activePageId: p1Id },
+      'notebook',
+      nbId,
+      'Explain the content in Page 1',
+    );
+    expect(assembled.contextText).toContain('Active Notebook: Java Notebook');
+    expect(assembled.contextText).toContain('Java is an OOPS language.');
+    expect(assembled.contextText).toContain('Shape (rect, 30x20mm)');
+    expect(assembled.disclosure.pages).toHaveLength(1);
+
+    await expect(
+      ctx.assembleContext(ownerId, { activePageId: p1Id }, 'global', null),
+    ).rejects.toThrow(/Global Assistant cannot access individual notebook page contents/i);
+
+    // Empty operations and malformed JSON in global_crud never leak raw JSON as displayContent.
+    const emptyGlobalCrud = validateStructuredAiOutput(
+      'global_crud',
+      JSON.stringify({
+        title: 'Unsupported',
+        summary: 'Use the Notebook Assistant inside that notebook to explain Page 1.',
+        operations: [],
+      }),
+    );
+    expect(emptyGlobalCrud.displayContent).toBe(
+      'Use the Notebook Assistant inside that notebook to explain Page 1.',
+    );
+    expect(emptyGlobalCrud.structuredData?.operations).toEqual([]);
+
+    const malformedGlobalCrud = validateStructuredAiOutput('global_crud', '{not-valid-json');
+    expect(malformedGlobalCrud.displayContent).not.toContain('{not-valid-json');
+    expect(malformedGlobalCrud.structuredData?.operations).toEqual([]);
   });
 });

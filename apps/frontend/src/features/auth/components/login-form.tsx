@@ -19,6 +19,37 @@ import { type LoginFormValues, loginSchema } from '../schemas';
 import { AuthShell } from './auth-shell';
 import { PasswordInput } from './password-input';
 
+const REMEMBERED_LOGIN_STORAGE_KEY = 'souvenir_remembered_login';
+
+interface RememberedLoginData {
+  loginMode: 'email' | 'phone';
+  identifier: string;
+  countryCode: string;
+  phone: string;
+  password: string;
+}
+
+function readRememberedLogin(): RememberedLoginData | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const raw = window.localStorage.getItem(REMEMBERED_LOGIN_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed: unknown = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object') return null;
+    const rec = parsed as Record<string, unknown>;
+    const loginMode = rec.loginMode === 'phone' ? 'phone' : 'email';
+    return {
+      loginMode,
+      identifier: typeof rec.identifier === 'string' ? rec.identifier : '',
+      countryCode: typeof rec.countryCode === 'string' && rec.countryCode ? rec.countryCode : '+91',
+      phone: typeof rec.phone === 'string' ? rec.phone : '',
+      password: typeof rec.password === 'string' ? rec.password : '',
+    };
+  } catch {
+    return null;
+  }
+}
+
 export function LoginForm() {
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -50,6 +81,17 @@ export function LoginForm() {
   const countryCodeValue = useWatch({ control, name: 'countryCode' }) ?? '+91';
   const phoneValue = useWatch({ control, name: 'phone' }) ?? '';
 
+  React.useEffect(() => {
+    const saved = readRememberedLogin();
+    if (!saved) return;
+    setValue('loginMode', saved.loginMode, { shouldDirty: false });
+    setValue('identifier', saved.identifier, { shouldDirty: false });
+    setValue('countryCode', saved.countryCode, { shouldDirty: false });
+    setValue('phone', saved.phone, { shouldDirty: false });
+    setValue('password', saved.password, { shouldDirty: false });
+    setValue('rememberMe', true, { shouldDirty: false });
+  }, [setValue]);
+
   const switchMode = (mode: 'email' | 'phone') => {
     setServerError(null);
     clearErrors(['identifier', 'phone', 'countryCode']);
@@ -60,6 +102,22 @@ export function LoginForm() {
     setServerError(null);
     try {
       const response = await loginUser(values);
+      try {
+        if (values.rememberMe) {
+          const payload: RememberedLoginData = {
+            loginMode: values.loginMode,
+            identifier: values.loginMode === 'email' ? (values.identifier ?? '') : '',
+            countryCode: values.countryCode ?? '+91',
+            phone: values.loginMode === 'phone' ? (values.phone ?? '') : '',
+            password: values.password,
+          };
+          window.localStorage.setItem(REMEMBERED_LOGIN_STORAGE_KEY, JSON.stringify(payload));
+        } else {
+          window.localStorage.removeItem(REMEMBERED_LOGIN_STORAGE_KEY);
+        }
+      } catch {
+        // Ignore storage quota or private-mode access errors.
+      }
       setSession(response.user, response.sessionId);
       router.replace(nextPath);
     } catch (error) {
@@ -193,7 +251,7 @@ export function LoginForm() {
             {...register('rememberMe')}
           />
           <label htmlFor="login-remember" className="text-xs leading-relaxed text-muted-foreground">
-            Keep me signed in on this device (extends the HTTP-only refresh cookie up to 7 days).
+            Save my login info
           </label>
         </div>
 
