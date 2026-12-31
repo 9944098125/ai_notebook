@@ -1,6 +1,5 @@
 'use client';
 
-import { useEffect } from 'react';
 import { RotateCcw } from 'lucide-react';
 
 import { Button } from '@/components/ui/button';
@@ -11,10 +10,6 @@ interface ErrorPageProps {
 }
 
 export default function ErrorPage({ error, reset }: ErrorPageProps) {
-  useEffect(() => {
-    console.error('Unhandled route error:', error.digest ?? error.name);
-  }, [error]);
-
   return (
     <div className="flex min-h-svh flex-col items-center justify-center px-6 text-center">
       <div className="max-w-md space-y-4">
