@@ -21,7 +21,7 @@
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "security:check-frontend-bundle": "node tools/check-secrets.mjs",
-    "prepare": "git config core.hooksPath .husky"
+    "prepare": "[ -d .git ] && git config core.hooksPath .husky || true"
   },
   "devDependencies": {
     "concurrently": "^10.1.0",
