@@ -24,6 +24,7 @@ import { Select } from '@/components/ui/select';
 import type { NotebookPageSummary } from '@/features/pages/types';
 import { formatWithPreferences } from '@/features/settings/constants';
 import { useWorkspace } from '@/features/workspace/workspace-provider';
+import { emitWorkspaceDataChanged } from '@/lib/workspace-events';
 import {
   clearAiConversationMessages,
   createAiConversation,
@@ -123,8 +124,39 @@ export function NotebookAssistantDrawer({
   const [pendingMutation, setPendingMutation] = React.useState<PendingMutationPreview | null>(null);
 
   const abortRef = React.useRef<AbortController | null>(null);
+  const panelRef = React.useRef<HTMLElement | null>(null);
   const editorRef = React.useRef<Editor | null>(editor);
   const activePageIdRef = React.useRef<string | null>(activePageId);
+
+  React.useEffect(() => {
+    if (!open) return;
+    const handlePointerDown = (event: PointerEvent) => {
+      const target = event.target as HTMLElement | null;
+      if (!target) return;
+      if (panelRef.current?.contains(target)) return;
+      if (target.closest('button[aria-label="Notebook AI"]')) return;
+      if (
+        target.closest('[data-radix-popper-content-wrapper]') ||
+        target.closest('[role="listbox"]') ||
+        target.closest('[role="menu"]') ||
+        target.closest('[data-radix-dialog-content]')
+      ) {
+        return;
+      }
+      onClose();
+    };
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        onClose();
+      }
+    };
+    document.addEventListener('pointerdown', handlePointerDown);
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('pointerdown', handlePointerDown);
+      document.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [open, onClose]);
 
   React.useEffect(() => {
     editorRef.current = editor;
@@ -186,6 +218,7 @@ export function NotebookAssistantDrawer({
       setFeedback(
         `Page ${resolvedPage.pageNumber} (${resolvedPage.title}) updated & saved: ${execResult.descriptions.join('; ')}.`,
       );
+      emitWorkspaceDataChanged({ scope: 'notebook', notebookId });
     },
     [onFlushPageSave, onSelectPage, pages],
   );
@@ -427,6 +460,7 @@ export function NotebookAssistantDrawer({
 
   return (
     <aside
+      ref={panelRef}
       role="dialog"
       aria-modal="false"
       aria-label="Notebook AI Assistant"

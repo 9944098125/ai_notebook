@@ -29,7 +29,7 @@ import type { Response } from 'express';
 
 import { ApiErrorResponseDto } from '../../common/types/api.types';
 import type { SafeUserDto } from '../users/dto/safe-user.dto';
-import { ACCESS_TOKEN_COOKIE } from './auth.constants';
+import { ACCESS_TOKEN_COOKIE, CSRF_TOKEN_COOKIE } from './auth.constants';
 import { AuthService } from './auth.service';
 import type { AuthenticatedRequest } from './auth.types';
 import { CurrentSessionId, CurrentUser } from './decorators/current-user.decorator';
@@ -117,8 +117,36 @@ export class AuthController {
   @ApiOperation({ summary: 'Return the currently authenticated user profile' })
   @ApiOkResponse({ type: AuthResponseDto })
   @ApiUnauthorizedResponse({ type: ApiErrorResponseDto })
-  me(@CurrentUser() user: SafeUserDto, @CurrentSessionId() sessionId: string): AuthResponseDto {
+  me(
+    @CurrentUser() user: SafeUserDto,
+    @CurrentSessionId() sessionId: string,
+    @Req() req: AuthenticatedRequest,
+    @Res({ passthrough: true }) res: Response,
+  ): AuthResponseDto {
+    const csrfCookie = req.cookies?.[CSRF_TOKEN_COOKIE];
+    if (typeof csrfCookie === 'string' && csrfCookie.trim()) {
+      res.setHeader('X-CSRF-Token', csrfCookie.trim());
+    }
     return { user, sessionId };
+  }
+
+  @Get('csrf')
+  @UseGuards(AuthGuard)
+  @ApiCookieAuth(ACCESS_TOKEN_COOKIE)
+  @ApiOperation({ summary: 'Return the active session CSRF token for cross-origin clients' })
+  @ApiOkResponse({ description: 'Active session CSRF token' })
+  @ApiUnauthorizedResponse({ type: ApiErrorResponseDto })
+  csrf(
+    @Req() req: AuthenticatedRequest,
+    @Res({ passthrough: true }) res: Response,
+  ): { csrfToken: string | null } {
+    res.setHeader('Cache-Control', 'no-store');
+    const csrfCookie = req.cookies?.[CSRF_TOKEN_COOKIE];
+    const token = typeof csrfCookie === 'string' && csrfCookie.trim() ? csrfCookie.trim() : null;
+    if (token) {
+      res.setHeader('X-CSRF-Token', token);
+    }
+    return { csrfToken: token };
   }
 
   @Get('sessions')

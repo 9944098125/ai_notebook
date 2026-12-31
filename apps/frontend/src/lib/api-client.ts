@@ -49,6 +49,7 @@ export class ApiClientError extends Error {
 }
 
 let inFlightRefresh: Promise<boolean> | null = null;
+let inFlightCsrf: Promise<string | null> | null = null;
 let inMemoryCsrfToken: string | null = null;
 
 export function getActiveCsrfToken(): string | null {
@@ -60,6 +61,47 @@ function captureCsrfFromResponse(response: Response): void {
   if (headerToken && headerToken.trim()) {
     inMemoryCsrfToken = headerToken.trim();
   }
+}
+
+/**
+ * Hydrates the active session's CSRF token for cross-origin deployments (e.g. Vercel -> Railway)
+ * where `document.cookie` cannot read the API origin's CSRF cookie after a page reload.
+ */
+export async function ensureCsrfToken(force = false): Promise<string | null> {
+  if (!force) {
+    const existing = getActiveCsrfToken();
+    if (existing) return existing;
+  }
+
+  if (inFlightCsrf) {
+    return inFlightCsrf;
+  }
+
+  inFlightCsrf = (async () => {
+    try {
+      const response = await fetch(`${env.NEXT_PUBLIC_API_URL.replace(/\/+$/, '')}/auth/csrf`, {
+        method: 'GET',
+        credentials: 'include',
+        cache: 'no-store',
+      });
+      captureCsrfFromResponse(response);
+      if (response.ok) {
+        const body = (await response.json().catch(() => null)) as {
+          csrfToken?: string | null;
+        } | null;
+        if (body?.csrfToken && body.csrfToken.trim()) {
+          inMemoryCsrfToken = body.csrfToken.trim();
+        }
+      }
+      return getActiveCsrfToken();
+    } catch {
+      return null;
+    } finally {
+      inFlightCsrf = null;
+    }
+  })();
+
+  return inFlightCsrf;
 }
 
 async function performTokenRefresh(): Promise<boolean> {
@@ -108,7 +150,7 @@ export async function apiRequest<T>(path: string, options: ApiRequestOptions = {
     !getActiveCsrfToken() &&
     !options.skipRefresh
   ) {
-    await performTokenRefresh();
+    await ensureCsrfToken();
   }
 
   const isFormData = typeof FormData !== 'undefined' && options.body instanceof FormData;

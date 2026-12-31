@@ -10,6 +10,7 @@ import { Input } from '@/components/ui/input';
 import { Select } from '@/components/ui/select';
 import { useWorkspace } from '@/features/workspace/workspace-provider';
 import { ApiClientError } from '@/lib/api-client';
+import { WORKSPACE_DATA_CHANGED_EVENT } from '@/lib/workspace-events';
 import { archiveTopic, deleteTopic, listTopics, restoreTopic } from '../api';
 import { TOPIC_SORT_CHOICES, TOPIC_STATUS_OPTIONS } from '../constants';
 import type { PaginatedTopicsResponse, Topic, TopicSortOption, TopicStatus } from '../types';
@@ -43,6 +44,12 @@ export function TopicsListView() {
   const [editingTopic, setEditingTopic] = React.useState<Topic | null>(null);
   const [busyTopicId, setBusyTopicId] = React.useState<string | null>(null);
   const [deleteTarget, setDeleteTarget] = React.useState<Topic | null>(null);
+
+  React.useEffect(() => {
+    const onWorkspaceChanged = () => setReloadTick((prev) => prev + 1);
+    window.addEventListener(WORKSPACE_DATA_CHANGED_EVENT, onWorkspaceChanged);
+    return () => window.removeEventListener(WORKSPACE_DATA_CHANGED_EVENT, onWorkspaceChanged);
+  }, []);
   const [deleting, setDeleting] = React.useState(false);
 
   // Debounce search so rapid typing does not trigger redundant API requests.

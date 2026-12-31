@@ -19,6 +19,7 @@ import { Button } from '@/components/ui/button';
 import { Select } from '@/components/ui/select';
 import { formatWithPreferences } from '@/features/settings/constants';
 import { useWorkspace } from '@/features/workspace/workspace-provider';
+import { emitWorkspaceDataChanged } from '@/lib/workspace-events';
 import {
   approveAiPlan,
   cancelAiPlan,
@@ -67,6 +68,36 @@ export function GlobalAssistantPopup({ open, onClose }: GlobalAssistantPopupProp
   const [feedback, setFeedback] = React.useState<string | null>(null);
 
   const abortRef = React.useRef<AbortController | null>(null);
+  const panelRef = React.useRef<HTMLDivElement | null>(null);
+
+  React.useEffect(() => {
+    if (!open) return;
+    const handlePointerDown = (event: PointerEvent) => {
+      const target = event.target as HTMLElement | null;
+      if (!target) return;
+      if (panelRef.current?.contains(target)) return;
+      if (target.closest('[aria-label="Global AI Assistant"]')) return;
+      if (
+        target.closest('[data-radix-popper-content-wrapper]') ||
+        target.closest('[role="listbox"]') ||
+        target.closest('[role="menu"]')
+      ) {
+        return;
+      }
+      onClose();
+    };
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        onClose();
+      }
+    };
+    document.addEventListener('pointerdown', handlePointerDown);
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('pointerdown', handlePointerDown);
+      document.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [open, onClose]);
 
   React.useEffect(() => {
     if (!open) return;
@@ -203,6 +234,10 @@ export function GlobalAssistantPopup({ open, onClose }: GlobalAssistantPopupProp
     try {
       const updated = await approveAiPlan(planId, selectedActionIds);
       setPlans((prev) => prev.map((p) => (p.id === planId ? updated : p)));
+      emitWorkspaceDataChanged({
+        scope: 'global',
+        actions: updated.operations.filter((op) => op.status === 'completed').map((op) => op.type),
+      });
       setFeedback(
         updated.status === 'executed'
           ? 'Workspace changes applied.'
@@ -227,6 +262,7 @@ export function GlobalAssistantPopup({ open, onClose }: GlobalAssistantPopupProp
 
   return (
     <div
+      ref={panelRef}
       role="dialog"
       aria-modal="false"
       aria-label="Global AI Assistant"

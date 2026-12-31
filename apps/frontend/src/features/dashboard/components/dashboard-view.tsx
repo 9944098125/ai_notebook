@@ -34,6 +34,7 @@ import { fetchTopicSummary } from '@/features/topics/api';
 import { TOPIC_STATUS_META } from '@/features/topics/constants';
 import type { TopicSummary } from '@/features/topics/types';
 import { useWorkspace } from '@/features/workspace/workspace-provider';
+import { WORKSPACE_DATA_CHANGED_EVENT } from '@/lib/workspace-events';
 import { Badge } from '@/components/ui/badge';
 import { ApiClientError } from '@/lib/api-client';
 import {
@@ -67,7 +68,14 @@ export function DashboardView() {
   const [summaryLoading, setSummaryLoading] = React.useState(true);
   const [summaryError, setSummaryError] = React.useState<string | null>(null);
   const [notebookSummaryError, setNotebookSummaryError] = React.useState<string | null>(null);
+  const [reloadTick, setReloadTick] = React.useState(0);
   const autoOpenedRef = React.useRef(false);
+
+  React.useEffect(() => {
+    const onWorkspaceChanged = () => setReloadTick((prev) => prev + 1);
+    window.addEventListener(WORKSPACE_DATA_CHANGED_EVENT, onWorkspaceChanged);
+    return () => window.removeEventListener(WORKSPACE_DATA_CHANGED_EVENT, onWorkspaceChanged);
+  }, []);
 
   React.useEffect(() => {
     if (!user) return;
@@ -95,7 +103,7 @@ export function DashboardView() {
     return () => {
       cancelled = true;
     };
-  }, [user]);
+  }, [user, reloadTick]);
 
   // Auto-open onboarding once for first-time or in-progress users (never for completed/skipped).
   React.useEffect(() => {

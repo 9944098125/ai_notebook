@@ -1,5 +1,10 @@
 import { env } from '@/config/env';
-import { CSRF_HEADER_NAME, apiRequest, getActiveCsrfToken } from '@/lib/api-client';
+import {
+  CSRF_HEADER_NAME,
+  apiRequest,
+  ensureCsrfToken,
+  getActiveCsrfToken,
+} from '@/lib/api-client';
 import type {
   AiActionPlan,
   AiContextSelection,
@@ -100,7 +105,7 @@ export async function streamAiMessage(
 ): Promise<void> {
   const url = `${env.NEXT_PUBLIC_API_URL.replace(/\/+$/, '')}/ai/conversations/${conversationId}/messages/stream`;
   const headers = new Headers({ 'Content-Type': 'application/json' });
-  const csrfToken = getActiveCsrfToken();
+  const csrfToken = (await ensureCsrfToken()) ?? getActiveCsrfToken();
   if (csrfToken) {
     headers.set(CSRF_HEADER_NAME, csrfToken);
   }
@@ -193,7 +198,7 @@ export async function synthesizeAssistantSpeech(
 ): Promise<Blob> {
   const url = `${env.NEXT_PUBLIC_API_URL.replace(/\/+$/, '')}/ai/audio/speech`;
   const headers = new Headers({ 'Content-Type': 'application/json' });
-  const csrfToken = getActiveCsrfToken();
+  const csrfToken = (await ensureCsrfToken()) ?? getActiveCsrfToken();
   if (csrfToken) {
     headers.set(CSRF_HEADER_NAME, csrfToken);
   }

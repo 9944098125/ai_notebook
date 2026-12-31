@@ -27,6 +27,7 @@ import type { Notebook } from '@/features/notebooks/types';
 import { formatWithPreferences } from '@/features/settings/constants';
 import { useWorkspace } from '@/features/workspace/workspace-provider';
 import { ApiClientError } from '@/lib/api-client';
+import { WORKSPACE_DATA_CHANGED_EVENT } from '@/lib/workspace-events';
 import { cn } from '@/lib/utils';
 import { archiveTopic, deleteTopic, fetchTopicById, listTopics, restoreTopic } from '../api';
 import { getTopicColorMeta, TOPIC_STATUS_META } from '../constants';
@@ -65,6 +66,12 @@ export function TopicDetailView({ topicId }: { topicId: string }) {
   const [deletingNotebook, setDeletingNotebook] = React.useState(false);
 
   React.useEffect(() => {
+    const onWorkspaceChanged = () => setNotebooksReloadTick((prev) => prev + 1);
+    window.addEventListener(WORKSPACE_DATA_CHANGED_EVENT, onWorkspaceChanged);
+    return () => window.removeEventListener(WORKSPACE_DATA_CHANGED_EVENT, onWorkspaceChanged);
+  }, []);
+
+  React.useEffect(() => {
     let cancelled = false;
     fetchTopicById(topicId)
       .then((item) => {
@@ -84,7 +91,7 @@ export function TopicDetailView({ topicId }: { topicId: string }) {
     return () => {
       cancelled = true;
     };
-  }, [topicId]);
+  }, [topicId, notebooksReloadTick]);
 
   React.useEffect(() => {
     let cancelled = false;

@@ -12,6 +12,7 @@ import { listTopics } from '@/features/topics/api';
 import type { Topic } from '@/features/topics/types';
 import { useWorkspace } from '@/features/workspace/workspace-provider';
 import { ApiClientError } from '@/lib/api-client';
+import { WORKSPACE_DATA_CHANGED_EVENT } from '@/lib/workspace-events';
 import { deleteNotebook, listNotebooks, reorderNotebooks, setNotebookFavorite } from '../api';
 import { NOTEBOOK_SORT_CHOICES } from '../constants';
 import type { Notebook, NotebookSortOption, PaginatedNotebooksResponse } from '../types';
@@ -77,6 +78,12 @@ export function NotebooksListView({ mode }: NotebooksListViewProps) {
   const [isReordering, setIsReordering] = React.useState(false);
   const [savingOrder, setSavingOrder] = React.useState(false);
   const [dragIndex, setDragIndex] = React.useState<number | null>(null);
+
+  React.useEffect(() => {
+    const onWorkspaceChanged = () => setReloadTick((prev) => prev + 1);
+    window.addEventListener(WORKSPACE_DATA_CHANGED_EVENT, onWorkspaceChanged);
+    return () => window.removeEventListener(WORKSPACE_DATA_CHANGED_EVENT, onWorkspaceChanged);
+  }, []);
 
   React.useEffect(() => {
     let cancelled = false;
