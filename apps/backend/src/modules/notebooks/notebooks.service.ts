@@ -5,6 +5,7 @@ import { type ClientSession, type Connection, type Model, type SortOrder, Types 
 import { ApiErrorCode, AppException } from '../../common/exceptions/error-codes';
 import { MEDIA_STORAGE, type MediaStorage } from '../../integrations/cloudinary/cloudinary.service';
 import { AssetsService } from '../assets/assets.service';
+import { NotificationsService } from '../notifications/notifications.service';
 import { PagesService } from '../pages/pages.service';
 import { SearchIndexingService } from '../search/search-indexing.service';
 import { Topic } from '../topics/schemas/topic.schema';
@@ -81,6 +82,8 @@ export class NotebooksService {
     @Optional()
     @Inject(forwardRef(() => SearchIndexingService))
     private readonly searchIndexingService?: SearchIndexingService,
+    @Optional()
+    private readonly notificationsService?: NotificationsService,
   ) {}
 
   async create(ownerId: string, dto: CreateNotebookDto): Promise<NotebookDto> {
@@ -143,6 +146,15 @@ export class NotebooksService {
     const topicMap = await this.buildTopicLookupMap(ownerOid, [created]);
     await this.searchIndexingService?.syncNotebook(created._id.toString());
     await this.searchIndexingService?.syncPagesForNotebook(created._id.toString());
+    await this.notificationsService?.createSafe({
+      ownerId,
+      category: 'workspace',
+      type: 'notebook_created',
+      title: `Notebook created: ${created.title}`,
+      message: `Your notebook "${created.title}" has been created.`,
+      href: `/notebooks/${created._id.toString()}`,
+      dedupeKey: `notebook_created:${created._id.toString()}`,
+    });
     return toNotebookDto(created, topicMap);
   }
 

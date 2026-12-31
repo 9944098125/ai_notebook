@@ -118,3 +118,15 @@ test('auth store and API client never use localStorage, sessionStorage, or index
     );
   }
 });
+
+test('login-form never persists plaintext passwords in localStorage (AUD-002)', () => {
+  const loginFormSource = fs.readFileSync(
+    path.join(authDir, 'components', 'login-form.tsx'),
+    'utf8',
+  );
+  assert.equal(loginFormSource.includes('password: values.password'), false);
+  assert.equal(loginFormSource.includes('password: typeof rec.password'), false);
+  assert.equal(loginFormSource.includes("setValue('password', saved.password"), false);
+  assert.equal(loginFormSource.includes("if ('password' in rec)"), true);
+  assert.equal(loginFormSource.includes('autoComplete="current-password"'), true);
+});

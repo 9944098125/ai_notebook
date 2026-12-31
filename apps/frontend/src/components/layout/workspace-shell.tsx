@@ -40,6 +40,7 @@ import { siteConfig } from '@/config/site';
 import { useAuthStore } from '@/features/auth/auth.store';
 import { countUnsyncedLocalDrafts } from '@/features/pages/persistence/draft-store';
 import { GlobalAssistantPopup } from '@/features/assistant/components/global-assistant-popup';
+import { NotificationsBell } from '@/features/notifications/components/notifications-bell';
 import { GlobalSearchDialog } from '@/features/search/components/global-search-dialog';
 import { updatePreferences } from '@/features/settings/api';
 import type { ThemePreference } from '@/features/settings/types';
@@ -352,31 +353,7 @@ export function WorkspaceShell({ children }: { children: React.ReactNode }) {
               <Sparkles className="size-4 text-primary" aria-hidden="true" />
             </Button>
 
-            <DropdownMenu>
-              <DropdownMenuTrigger asChild>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon"
-                  aria-label="Notifications (coming soon)"
-                >
-                  <Bell className="size-4" aria-hidden="true" />
-                </Button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="end" className="w-72 p-3">
-                <p className="text-sm font-medium">Notifications</p>
-                <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
-                  In-app notifications and reminders are scheduled for a future phase. Your
-                  notification preferences are already saved in Settings.
-                </p>
-                <Link
-                  href="/notifications"
-                  className="mt-2 inline-block text-xs font-medium text-primary hover:underline"
-                >
-                  Open Notifications page →
-                </Link>
-              </DropdownMenuContent>
-            </DropdownMenu>
+            <NotificationsBell />
 
             <DropdownMenu>
               <DropdownMenuTrigger asChild>

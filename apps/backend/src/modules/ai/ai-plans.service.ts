@@ -1,9 +1,10 @@
-import { HttpStatus, Inject, Injectable, forwardRef } from '@nestjs/common';
+import { HttpStatus, Inject, Injectable, Optional, forwardRef } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { type Model, Types } from 'mongoose';
 
 import { ApiErrorCode, AppException } from '../../common/exceptions/error-codes';
 import { NotebooksService } from '../notebooks/notebooks.service';
+import { NotificationsService } from '../notifications/notifications.service';
 import { TopicsService } from '../topics/topics.service';
 import { UsersService } from '../users/users.service';
 import { AI_PLAN_TTL_MS, GLOBAL_AI_ACTION_TYPES, type GlobalAiActionType } from './ai.constants';
@@ -62,6 +63,8 @@ export class AiPlansService {
     private readonly notebooksService: NotebooksService,
     @Inject(forwardRef(() => UsersService))
     private readonly usersService?: UsersService,
+    @Optional()
+    private readonly notificationsService?: NotificationsService,
   ) {}
 
   private async assertAiEnabled(ownerId: string): Promise<void> {
@@ -246,6 +249,18 @@ export class AiPlansService {
     }
     claimed.executedAt = new Date();
     await claimed.save();
+
+    if (succeeded > 0) {
+      await this.notificationsService?.createSafe({
+        ownerId,
+        category: 'workspace',
+        type: 'ai_plan_executed',
+        title: `AI plan completed: ${claimed.title}`,
+        message: `${succeeded} workspace action(s) executed${failed > 0 ? `, ${failed} failed` : ''}.`,
+        href: '/dashboard',
+        dedupeKey: `ai_plan_executed:${claimed._id.toString()}`,
+      });
+    }
 
     return toAiActionPlanDto(claimed);
   }

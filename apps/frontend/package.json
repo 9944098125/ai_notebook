@@ -8,7 +8,7 @@
     "start": "next start --port 3000",
     "lint": "eslint .",
     "typecheck": "next typegen && tsc --noEmit",
-    "test": "node --test src/config/env.test.mjs src/components/ui/loading-ux.test.mjs src/features/auth/auth.test.mjs src/features/settings/settings.test.mjs src/features/dashboard/workspace.test.mjs src/features/topics/topics.test.mjs src/features/notebooks/notebooks.test.mjs src/features/pages/pages.test.mjs src/features/pages/editor/editor.test.mjs src/features/pages/objects/objects.test.mjs src/features/pages/canvas/canvas.test.mjs src/features/pages/persistence/persistence.test.mjs src/features/pages/versions/versions.test.mjs src/features/assets/assets.test.mjs src/features/search/search.test.mjs src/features/assistant/assistant.test.mjs"
+    "test": "node --test src/config/env.test.mjs src/components/ui/loading-ux.test.mjs src/features/auth/auth.test.mjs src/features/settings/settings.test.mjs src/features/dashboard/workspace.test.mjs src/features/topics/topics.test.mjs src/features/notebooks/notebooks.test.mjs src/features/pages/pages.test.mjs src/features/pages/editor/editor.test.mjs src/features/pages/objects/objects.test.mjs src/features/pages/canvas/canvas.test.mjs src/features/pages/persistence/persistence.test.mjs src/features/pages/versions/versions.test.mjs src/features/assets/assets.test.mjs src/features/search/search.test.mjs src/features/assistant/assistant.test.mjs src/features/notifications/notifications.test.mjs src/features/analytics/analytics.test.mjs"
   },
   "dependencies": {
     "@hookform/resolvers": "^7.1.0",

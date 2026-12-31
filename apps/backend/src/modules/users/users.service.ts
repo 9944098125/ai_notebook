@@ -5,6 +5,7 @@ import type { Model } from 'mongoose';
 import { ApiErrorCode, AppException } from '../../common/exceptions/error-codes';
 import { MEDIA_STORAGE, type MediaStorage } from '../../integrations/cloudinary/cloudinary.service';
 import { AssetsService } from '../assets/assets.service';
+import { NotificationsService } from '../notifications/notifications.service';
 import { PasswordService } from '../auth/services/password.service';
 import { SessionService } from '../auth/services/session.service';
 import {
@@ -93,6 +94,8 @@ export class UsersService {
     @Optional()
     @Inject(forwardRef(() => AssetsService))
     private readonly assetsService?: AssetsService,
+    @Optional()
+    private readonly notificationsService?: NotificationsService,
   ) {}
 
   async createUser(input: CreateUserInput): Promise<UserDocument> {
@@ -232,6 +235,15 @@ export class UsersService {
         currentSessionId,
       );
 
+      await this.notificationsService?.createSafe({
+        ownerId: userId,
+        category: 'account_security',
+        type: 'email_changed',
+        title: 'Email address updated',
+        message: 'Your account email address was changed. Other sessions were signed out.',
+        href: '/settings?section=account',
+      });
+
       return { user: toSafeUser(updated), revokedOtherSessions };
     } catch (error: unknown) {
       if (isDuplicateKeyError(error)) {
@@ -290,6 +302,15 @@ export class UsersService {
         currentSessionId,
       );
 
+      await this.notificationsService?.createSafe({
+        ownerId: userId,
+        category: 'account_security',
+        type: 'phone_changed',
+        title: 'Phone number updated',
+        message: 'Your account phone number was changed. Other sessions were signed out.',
+        href: '/settings?section=account',
+      });
+
       return { user: toSafeUser(updated), revokedOtherSessions };
     } catch (error: unknown) {
       if (isDuplicateKeyError(error)) {
@@ -330,6 +351,15 @@ export class UsersService {
       'password_changed',
       currentSessionId,
     );
+
+    await this.notificationsService?.createSafe({
+      ownerId: userId,
+      category: 'account_security',
+      type: 'password_changed',
+      title: 'Password changed',
+      message: 'Your password was updated and other active sessions were revoked.',
+      href: '/settings?section=security',
+    });
 
     return { revokedOtherSessions };
   }

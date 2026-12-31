@@ -26,7 +26,6 @@ interface RememberedLoginData {
   identifier: string;
   countryCode: string;
   phone: string;
-  password: string;
 }
 
 function readRememberedLogin(): RememberedLoginData | null {
@@ -38,13 +37,19 @@ function readRememberedLogin(): RememberedLoginData | null {
     if (!parsed || typeof parsed !== 'object') return null;
     const rec = parsed as Record<string, unknown>;
     const loginMode = rec.loginMode === 'phone' ? 'phone' : 'email';
-    return {
+    const sanitized: RememberedLoginData = {
       loginMode,
       identifier: typeof rec.identifier === 'string' ? rec.identifier : '',
       countryCode: typeof rec.countryCode === 'string' && rec.countryCode ? rec.countryCode : '+91',
       phone: typeof rec.phone === 'string' ? rec.phone : '',
-      password: typeof rec.password === 'string' ? rec.password : '',
     };
+
+    // AUD-002: Remove any legacy plaintext password persisted by older builds.
+    if ('password' in rec) {
+      window.localStorage.setItem(REMEMBERED_LOGIN_STORAGE_KEY, JSON.stringify(sanitized));
+    }
+
+    return sanitized;
   } catch {
     return null;
   }
@@ -88,7 +93,6 @@ export function LoginForm() {
     setValue('identifier', saved.identifier, { shouldDirty: false });
     setValue('countryCode', saved.countryCode, { shouldDirty: false });
     setValue('phone', saved.phone, { shouldDirty: false });
-    setValue('password', saved.password, { shouldDirty: false });
     setValue('rememberMe', true, { shouldDirty: false });
   }, [setValue]);
 
@@ -109,7 +113,6 @@ export function LoginForm() {
             identifier: values.loginMode === 'email' ? (values.identifier ?? '') : '',
             countryCode: values.countryCode ?? '+91',
             phone: values.loginMode === 'phone' ? (values.phone ?? '') : '',
-            password: values.password,
           };
           window.localStorage.setItem(REMEMBERED_LOGIN_STORAGE_KEY, JSON.stringify(payload));
         } else {
@@ -250,9 +253,17 @@ export function LoginForm() {
             disabled={isSubmitting}
             {...register('rememberMe')}
           />
-          <label htmlFor="login-remember" className="text-xs leading-relaxed text-muted-foreground">
-            Save my login info
-          </label>
+          <div className="space-y-0.5">
+            <label
+              htmlFor="login-remember"
+              className="text-xs leading-relaxed text-muted-foreground"
+            >
+              Save my login info
+            </label>
+            <p className="text-[11px] leading-snug text-muted-foreground/80">
+              Remembers your email or phone only. Use your browser password manager for passwords.
+            </p>
+          </div>
         </div>
 
         <Button type="submit" className="w-full" disabled={isSubmitting}>

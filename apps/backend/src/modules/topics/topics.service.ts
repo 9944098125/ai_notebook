@@ -4,6 +4,7 @@ import { type Connection, type Model, type SortOrder, Types } from 'mongoose';
 
 import { ApiErrorCode, AppException } from '../../common/exceptions/error-codes';
 import { NotebooksService } from '../notebooks/notebooks.service';
+import { NotificationsService } from '../notifications/notifications.service';
 import { SearchIndexingService } from '../search/search-indexing.service';
 import {
   type CreateTopicDto,
@@ -111,6 +112,8 @@ export class TopicsService {
     @Optional()
     @Inject(forwardRef(() => SearchIndexingService))
     private readonly searchIndexingService?: SearchIndexingService,
+    @Optional()
+    private readonly notificationsService?: NotificationsService,
   ) {}
 
   async create(ownerId: string, dto: CreateTopicDto): Promise<TopicDto> {
@@ -156,6 +159,15 @@ export class TopicsService {
     });
 
     await this.searchIndexingService?.syncTopic(created._id.toString());
+    await this.notificationsService?.createSafe({
+      ownerId,
+      category: 'workspace',
+      type: 'topic_created',
+      title: `Topic created: ${created.title}`,
+      message: `Your new topic "${created.title}" is ready for notebooks.`,
+      href: `/topics/${created._id.toString()}`,
+      dedupeKey: `topic_created:${created._id.toString()}`,
+    });
     return toTopicDto(created);
   }
 
@@ -326,6 +338,19 @@ export class TopicsService {
     }
 
     await this.searchIndexingService?.syncNotebooksAndPagesForTopic(updated._id.toString());
+
+    if (dto.status === 'completed' && existing.status !== 'completed') {
+      await this.notificationsService?.createSafe({
+        ownerId,
+        category: 'study',
+        type: 'topic_completed',
+        title: 'Topic completed',
+        message: `Completed "${updated.title}".`,
+        href: `/topics/${updated._id.toString()}`,
+        dedupeKey: `topic_completed:${updated._id.toString()}:${updated.completedAt?.toISOString() ?? 'done'}`,
+      });
+    }
+
     return toTopicDto(updated);
   }
 

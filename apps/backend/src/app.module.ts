@@ -8,10 +8,12 @@ import { MailModule } from './integrations/mail/mail.module';
 import { OpenAiAudioModule } from './integrations/openai/openai-audio.module';
 import { OpenRouterModule } from './integrations/openrouter/openrouter.module';
 import { AiModule } from './modules/ai/ai.module';
+import { AnalyticsModule } from './modules/analytics/analytics.module';
 import { AssetsModule } from './modules/assets/assets.module';
 import { AuthModule } from './modules/auth/auth.module';
 import { HandwritingModule } from './modules/handwriting/handwriting.module';
 import { NotebooksModule } from './modules/notebooks/notebooks.module';
+import { NotificationsModule } from './modules/notifications/notifications.module';
 import { PageObjectsModule } from './modules/page-objects/page-objects.module';
 import { PagesModule } from './modules/pages/pages.module';
 import { ReusableBlocksModule } from './modules/reusable-blocks/reusable-blocks.module';
@@ -39,6 +41,8 @@ import { UsersModule } from './modules/users/users.module';
     ReusableBlocksModule,
     SearchModule,
     AiModule,
+    NotificationsModule,
+    AnalyticsModule,
   ],
 })
 export class AppModule {}

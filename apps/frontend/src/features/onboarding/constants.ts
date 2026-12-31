@@ -28,26 +28,26 @@ export const ONBOARDING_STEPS: readonly OnboardingStep[] = [
     id: 'first-topic',
     title: 'Start with your first Topic',
     description:
-      'When Topic creation launches in the next phase, you will be able to organize subjects like Biology, System Design, or Reading Notes.',
-    highlight: 'Visit the Topics destination anytime to preview where your subjects will live.',
-    ctaLabel: 'Preview Topics',
+      'Create Topics to organize subjects like Biology, System Design, or Reading Notes, and track progress over time.',
+    highlight: 'Open Topics anytime to create, customize, and organize your subjects.',
+    ctaLabel: 'Open Topics',
     ctaHref: '/topics',
   },
   {
     id: 'notebooks',
     title: 'Organize notes inside Notebooks',
     description:
-      'Notebooks will hold rich text, paper-inspired layouts, and structured learning materials—with independent notebooks for quick standalone drafts.',
+      'Notebooks combine rich text, paper-inspired layouts, handwriting canvas, images, and version history—with independent notebooks for standalone drafts.',
     highlight:
-      'Your default page background, size, and editor theme are already configurable under Settings → Editor.',
+      'Your default page background, size, and editor theme are configurable under Settings → Editor.',
   },
   {
     id: 'ai-preview',
-    title: 'AI study assistant (coming soon)',
+    title: 'AI study & workspace assistants',
     description:
-      'Later phases will add an optional AI assistant directly beside your notes to help summarize, clarify concepts, and reinforce learning.',
+      'Use the Global Assistant to manage topics and notebooks, or open the Notebook Assistant beside your pages to explain, summarize, and edit content.',
     highlight:
-      'No AI requests are enabled yet—this tour simply introduces where those workflows will fit.',
+      'AI features respect your privacy preferences and can be enabled or disabled anytime under Settings → Security.',
   },
   {
     id: 'finish',
