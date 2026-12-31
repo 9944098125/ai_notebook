@@ -1,10 +1,11 @@
 import { env } from '@/config/env';
-import { CSRF_COOKIE_NAME, CSRF_HEADER_NAME, apiRequest, readCookieValue } from '@/lib/api-client';
+import { CSRF_HEADER_NAME, apiRequest, getActiveCsrfToken } from '@/lib/api-client';
 import type {
   AiActionPlan,
   AiContextSelection,
   AiConversationSummary,
   AiMessage,
+  AiScope,
   AiStatus,
   SendAiMessagePayload,
 } from './types';
@@ -13,17 +14,26 @@ export function fetchAiStatus(): Promise<AiStatus> {
   return apiRequest<AiStatus>('/ai/status', { method: 'GET' });
 }
 
-export function listAiConversations(): Promise<AiConversationSummary[]> {
-  return apiRequest<AiConversationSummary[]>('/ai/conversations', { method: 'GET' });
+export function listAiConversations(
+  scope: AiScope = 'global',
+  notebookId?: string,
+): Promise<AiConversationSummary[]> {
+  const params = new URLSearchParams({ scope });
+  if (notebookId) params.set('notebookId', notebookId);
+  return apiRequest<AiConversationSummary[]>(`/ai/conversations?${params.toString()}`, {
+    method: 'GET',
+  });
 }
 
-export function createAiConversation(
-  title?: string,
-  context?: AiContextSelection,
-): Promise<AiConversationSummary> {
+export function createAiConversation(options: {
+  scope: AiScope;
+  notebookId?: string;
+  title?: string;
+  context?: AiContextSelection;
+}): Promise<AiConversationSummary> {
   return apiRequest<AiConversationSummary>('/ai/conversations', {
     method: 'POST',
-    body: { title, context },
+    body: options,
   });
 }
 
@@ -90,7 +100,7 @@ export async function streamAiMessage(
 ): Promise<void> {
   const url = `${env.NEXT_PUBLIC_API_URL.replace(/\/+$/, '')}/ai/conversations/${conversationId}/messages/stream`;
   const headers = new Headers({ 'Content-Type': 'application/json' });
-  const csrfToken = readCookieValue(CSRF_COOKIE_NAME);
+  const csrfToken = getActiveCsrfToken();
   if (csrfToken) {
     headers.set(CSRF_HEADER_NAME, csrfToken);
   }
@@ -161,4 +171,49 @@ export function cancelAiPlan(planId: string): Promise<AiActionPlan> {
   return apiRequest<AiActionPlan>(`/ai/plans/${planId}/cancel`, {
     method: 'POST',
   });
+}
+
+export async function transcribeAssistantAudio(
+  audioBlob: Blob,
+  language?: string,
+): Promise<{ text: string; model: string; durationMs: number }> {
+  const formData = new FormData();
+  formData.append('audio', audioBlob, 'recording.webm');
+  if (language) formData.append('language', language);
+  return apiRequest<{ text: string; model: string; durationMs: number }>('/ai/audio/transcribe', {
+    method: 'POST',
+    body: formData,
+  });
+}
+
+export async function synthesizeAssistantSpeech(
+  text: string,
+  voice?: string,
+  signal?: AbortSignal,
+): Promise<Blob> {
+  const url = `${env.NEXT_PUBLIC_API_URL.replace(/\/+$/, '')}/ai/audio/speech`;
+  const headers = new Headers({ 'Content-Type': 'application/json' });
+  const csrfToken = getActiveCsrfToken();
+  if (csrfToken) {
+    headers.set(CSRF_HEADER_NAME, csrfToken);
+  }
+
+  const response = await fetch(url, {
+    method: 'POST',
+    headers,
+    credentials: 'include',
+    signal,
+    body: JSON.stringify({ text, ...(voice ? { voice } : {}) }),
+  });
+
+  if (!response.ok) {
+    const fallback = await response.json().catch(() => null);
+    const msg =
+      fallback && typeof fallback.message === 'string'
+        ? fallback.message
+        : 'Unable to generate speech audio.';
+    throw new Error(msg);
+  }
+
+  return response.blob();
 }

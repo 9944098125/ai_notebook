@@ -13,6 +13,7 @@ import {
   ValidateNested,
 } from 'class-validator';
 
+import { MAX_TTS_INPUT_CHARS } from '../../../integrations/openai/openai-audio.service';
 import {
   AI_DIAGRAM_TYPES,
   AI_EXPLAIN_DEPTHS,
@@ -21,12 +22,16 @@ import {
   AI_MAX_PLAN_OPERATIONS,
   AI_MAX_PROMPT_LENGTH,
   AI_MAX_SELECTED_TEXT_LENGTH,
+  AI_MUTATION_MODES,
+  AI_SCOPES,
   AI_SUMMARY_STYLES,
   AI_TASK_TYPES,
   AI_WRITING_ACTIONS,
   type AiDiagramType,
   type AiExplainDepth,
+  type AiMutationMode,
   type AiPlanStatus,
+  type AiScope,
   type AiSummaryStyle,
   type AiTaskType,
   type AiWritingAction,
@@ -66,7 +71,29 @@ export class AiContextSelectionDto {
   includeImages?: boolean;
 }
 
+export class ListAiConversationsQueryDto {
+  @ApiPropertyOptional({ enum: AI_SCOPES, default: 'global' })
+  @IsOptional()
+  @IsIn(AI_SCOPES)
+  scope?: AiScope = 'global';
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsMongoId()
+  notebookId?: string;
+}
+
 export class CreateAiConversationDto {
+  @ApiPropertyOptional({ enum: AI_SCOPES, default: 'global' })
+  @IsOptional()
+  @IsIn(AI_SCOPES)
+  scope?: AiScope = 'global';
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsMongoId()
+  notebookId?: string;
+
   @ApiPropertyOptional({ maxLength: AI_MAX_CONVERSATION_TITLE_LENGTH })
   @IsOptional()
   @IsString()
@@ -99,6 +126,11 @@ export class SendAiMessageDto {
   @IsOptional()
   @IsIn(AI_TASK_TYPES)
   taskType?: AiTaskType = 'chat';
+
+  @ApiPropertyOptional({ enum: AI_MUTATION_MODES })
+  @IsOptional()
+  @IsIn(AI_MUTATION_MODES)
+  mutationMode?: AiMutationMode;
 
   @ApiPropertyOptional({ enum: AI_WRITING_ACTIONS })
   @IsOptional()
@@ -142,6 +174,20 @@ export class ApproveAiPlanDto {
   selectedActionIds!: string[];
 }
 
+export class SynthesizeSpeechDto {
+  @ApiProperty({ maxLength: MAX_TTS_INPUT_CHARS })
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(MAX_TTS_INPUT_CHARS)
+  text!: string;
+
+  @ApiPropertyOptional({ maxLength: 40 })
+  @IsOptional()
+  @IsString()
+  @MaxLength(40)
+  voice?: string;
+}
+
 export interface AiContextDisclosureDto {
   topics: Array<{ id: string; title: string }>;
   notebooks: Array<{ id: string; title: string }>;
@@ -154,6 +200,8 @@ export interface AiContextDisclosureDto {
 
 export interface AiConversationSummaryDto {
   id: string;
+  scope: AiScope;
+  notebookId: string | null;
   title: string;
   contextRefs: {
     topicIds: string[];
@@ -186,6 +234,7 @@ export interface AiMessageDto {
 
 export interface AiActionPlanDto {
   id: string;
+  scope: AiScope;
   conversationId: string;
   messageId: string | null;
   status: AiPlanStatus;

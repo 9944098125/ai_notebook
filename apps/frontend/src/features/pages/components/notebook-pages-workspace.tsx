@@ -14,6 +14,7 @@ import {
   Plus,
   Save,
   Settings2,
+  Sparkles,
   Trash2,
   X,
 } from 'lucide-react';
@@ -26,6 +27,7 @@ import { Tooltip } from '@/components/ui/tooltip';
 import { uploadAssetFile } from '@/features/assets/api';
 import { AssetLibraryDialog } from '@/features/assets/asset-library-dialog';
 import type { AssetSummary } from '@/features/assets/types';
+import { NotebookAssistantDrawer } from '@/features/assistant/components/notebook-assistant-drawer';
 import type { NotebookHeaderFooterConfig } from '@/features/notebooks/types';
 import { ReusableBlocksDialog } from '@/features/reusable-blocks/reusable-blocks-dialog';
 import { useWorkspace } from '@/features/workspace/workspace-provider';
@@ -147,6 +149,7 @@ export function NotebookPagesWorkspace({
   const [findReplaceOpen, setFindReplaceOpen] = React.useState(false);
   const [bubbleLinkOpen, setBubbleLinkOpen] = React.useState(false);
   const [recognitionOpen, setRecognitionOpen] = React.useState(false);
+  const [notebookAiOpen, setNotebookAiOpen] = React.useState(false);
   const [pageObjectsByPage, setPageObjectsByPage] = React.useState<Record<string, PageObject[]>>(
     {},
   );
@@ -1658,6 +1661,18 @@ export function NotebookPagesWorkspace({
                 History
               </Button>
             </Tooltip>
+            <Tooltip content="Open Notebook AI Assistant">
+              <Button
+                type="button"
+                variant={notebookAiOpen ? 'secondary' : 'outline'}
+                size="sm"
+                disabled={!activePage}
+                onClick={() => setNotebookAiOpen((prev) => !prev)}
+              >
+                <Sparkles className="size-4 text-primary" aria-hidden="true" />
+                Notebook AI
+              </Button>
+            </Tooltip>
             <Tooltip
               content={
                 !canDelete ? 'A notebook must keep at least one page.' : 'Delete current page'
@@ -2382,6 +2397,15 @@ export function NotebookPagesWorkspace({
           onClose={() => setBubbleLinkOpen(false)}
         />
       ) : null}
+
+      <NotebookAssistantDrawer
+        open={notebookAiOpen}
+        notebookId={notebookId}
+        pages={pages}
+        activePageId={activePageId}
+        editor={editorInstance}
+        onClose={() => setNotebookAiOpen(false)}
+      />
     </section>
   );
 }

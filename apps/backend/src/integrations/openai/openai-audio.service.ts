@@ -205,7 +205,9 @@ export class OpenAiAudioService {
     }
 
     const text =
-      payload && typeof payload === 'object' && typeof (payload as { text?: unknown }).text === 'string'
+      payload &&
+      typeof payload === 'object' &&
+      typeof (payload as { text?: unknown }).text === 'string'
         ? (payload as { text: string }).text.replace(/\0/g, '').trim()
         : '';
 

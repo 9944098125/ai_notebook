@@ -2,10 +2,12 @@ import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
 import { type HydratedDocument, Schema as MongooseSchema, Types } from 'mongoose';
 
 import {
-  AI_ACTION_TYPES,
   AI_PLAN_STATUSES,
-  type AiActionType,
+  AI_SCOPES,
+  GLOBAL_AI_ACTION_TYPES,
   type AiPlanStatus,
+  type AiScope,
+  type GlobalAiActionType,
 } from '../ai.constants';
 
 @Schema({ _id: false })
@@ -13,8 +15,8 @@ export class AiPlanOperationRecord {
   @Prop({ type: String, required: true })
   actionId!: string;
 
-  @Prop({ type: String, enum: AI_ACTION_TYPES, required: true })
-  type!: AiActionType;
+  @Prop({ type: String, enum: GLOBAL_AI_ACTION_TYPES, required: true })
+  type!: GlobalAiActionType;
 
   @Prop({ type: String, required: true, trim: true, maxlength: 160 })
   target!: string;
@@ -54,6 +56,9 @@ export const AiPlanOperationRecordSchema = SchemaFactory.createForClass(AiPlanOp
 export class AiActionPlan {
   @Prop({ type: Types.ObjectId, ref: 'User', required: true, index: true })
   ownerId!: Types.ObjectId;
+
+  @Prop({ type: String, enum: AI_SCOPES, default: 'global' })
+  scope!: AiScope;
 
   @Prop({ type: Types.ObjectId, ref: 'AiConversation', required: true, index: true })
   conversationId!: Types.ObjectId;

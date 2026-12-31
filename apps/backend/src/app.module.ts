@@ -5,6 +5,7 @@ import { DatabaseModule } from './database/database.module';
 import { HealthModule } from './health/health.module';
 import { CloudinaryModule } from './integrations/cloudinary/cloudinary.module';
 import { MailModule } from './integrations/mail/mail.module';
+import { OpenAiAudioModule } from './integrations/openai/openai-audio.module';
 import { OpenRouterModule } from './integrations/openrouter/openrouter.module';
 import { AiModule } from './modules/ai/ai.module';
 import { AssetsModule } from './modules/assets/assets.module';
@@ -25,6 +26,7 @@ import { UsersModule } from './modules/users/users.module';
     MailModule,
     CloudinaryModule,
     OpenRouterModule,
+    OpenAiAudioModule,
     HealthModule,
     AssetsModule,
     UsersModule,

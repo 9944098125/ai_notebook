@@ -1,39 +1,66 @@
 import type { AiTaskType } from './types';
 
-export const AI_TASK_OPTIONS: ReadonlyArray<{ value: AiTaskType; label: string }> = [
-  { value: 'chat', label: 'General Assistant' },
+export const NOTEBOOK_AI_TASK_OPTIONS: ReadonlyArray<{ value: AiTaskType; label: string }> = [
+  { value: 'chat', label: 'Ask Notebook AI' },
   { value: 'explain', label: 'Explain Concept' },
-  { value: 'summarize', label: 'Summarize' },
-  { value: 'writing', label: 'Writing Assistance' },
+  { value: 'summarize', label: 'Summarize Pages' },
+  { value: 'writing', label: 'Writing & Rewriting' },
   { value: 'study_notes', label: 'Study Notes' },
   { value: 'flashcards', label: 'Flashcards' },
   { value: 'quiz', label: 'Multiple-Choice Quiz' },
   { value: 'practice_questions', label: 'Practice Questions' },
-  { value: 'knowledge_organization', label: 'Organize & Plan' },
+  { value: 'knowledge_organization', label: 'Related Notes & Plan' },
   { value: 'diagram', label: 'Mermaid Diagram' },
-  { value: 'action_plan', label: 'Notebook Action Plan' },
+  { value: 'content_mutation', label: 'Edit / Replace / Delete Preview' },
 ];
 
-export const STARTER_PROMPTS: ReadonlyArray<{
+export const GLOBAL_AI_STARTER_PROMPTS: ReadonlyArray<{
   label: string;
   taskType: AiTaskType;
   prompt: string;
 }> = [
   {
-    label: 'Explain this concept',
+    label: 'Create a topic',
+    taskType: 'global_crud',
+    prompt: 'Create a new topic titled "Machine Learning" for my AI study notes.',
+  },
+  {
+    label: 'Create a notebook',
+    taskType: 'global_crud',
+    prompt:
+      'Create a new notebook titled "Neural Networks" with subtitle "Backprop & Architectures".',
+  },
+  {
+    label: 'Favorite a notebook',
+    taskType: 'global_crud',
+    prompt: 'Add my most relevant study notebook to favorites.',
+  },
+  {
+    label: 'Organize workspace',
+    taskType: 'knowledge_organization',
+    prompt: 'Suggest how I should organize my topics and notebooks for effective studying.',
+  },
+];
+
+export const NOTEBOOK_AI_STARTER_PROMPTS: ReadonlyArray<{
+  label: string;
+  taskType: AiTaskType;
+  prompt: string;
+}> = [
+  {
+    label: 'Explain selected content',
     taskType: 'explain',
     prompt: 'Explain the key concepts in the selected context step by step with simple examples.',
   },
   {
-    label: 'Summarize selected content',
+    label: 'Summarize selected pages',
     taskType: 'summarize',
-    prompt: 'Summarize the key takeaways and action items from the selected context.',
+    prompt: 'Summarize the key takeaways and revision points from the selected pages.',
   },
   {
-    label: 'Improve my writing',
+    label: 'Improve writing',
     taskType: 'writing',
-    prompt:
-      'Improve the clarity, grammar, and flow of the selected text while keeping its meaning.',
+    prompt: 'Improve clarity, grammar, and flow of the selected text while keeping its meaning.',
   },
   {
     label: 'Create study notes',
@@ -43,22 +70,12 @@ export const STARTER_PROMPTS: ReadonlyArray<{
   {
     label: 'Generate flashcards',
     taskType: 'flashcards',
-    prompt: 'Generate high-yield study flashcards from the selected content.',
+    prompt: 'Generate high-yield flashcards from the selected pages.',
   },
   {
     label: 'Create a quiz',
     taskType: 'quiz',
-    prompt: 'Create a multiple-choice quiz with explanations to test my understanding.',
-  },
-  {
-    label: 'Build a revision plan',
-    taskType: 'knowledge_organization',
-    prompt: 'Suggest a structured study schedule and related note organization improvements.',
-  },
-  {
-    label: 'Propose notebook plan',
-    taskType: 'action_plan',
-    prompt: 'Propose a structured action plan to organize these notes into study pages.',
+    prompt: 'Create a multiple-choice quiz with explanations based on the selected pages.',
   },
 ];
 

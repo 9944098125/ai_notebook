@@ -24,7 +24,6 @@ test('workspace navigation includes all 8 required destinations and resolves act
     '/favorites',
     '/notifications',
     '/analytics',
-    '/assistant',
     '/settings',
   ]);
 

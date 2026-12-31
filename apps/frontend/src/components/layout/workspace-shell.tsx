@@ -39,6 +39,7 @@ import { isNavItemActive, WORKSPACE_NAV_ITEMS, type WorkspaceNavItem } from '@/c
 import { siteConfig } from '@/config/site';
 import { useAuthStore } from '@/features/auth/auth.store';
 import { countUnsyncedLocalDrafts } from '@/features/pages/persistence/draft-store';
+import { GlobalAssistantPopup } from '@/features/assistant/components/global-assistant-popup';
 import { GlobalSearchDialog } from '@/features/search/components/global-search-dialog';
 import { updatePreferences } from '@/features/settings/api';
 import type { ThemePreference } from '@/features/settings/types';
@@ -55,7 +56,6 @@ const NAV_ICONS: Record<WorkspaceNavItem['id'], typeof LayoutDashboard> = {
   favorites: Star,
   notifications: Bell,
   analytics: BarChart3,
-  assistant: Sparkles,
   settings: Settings,
 };
 
@@ -74,6 +74,7 @@ export function WorkspaceShell({ children }: { children: React.ReactNode }) {
   const hydrateSidebar = useUiStore((state) => state.hydrateSidebar);
 
   const [searchOpen, setSearchOpen] = React.useState(false);
+  const [globalAiOpen, setGlobalAiOpen] = React.useState(false);
   const [logoutDraftCount, setLogoutDraftCount] = React.useState<number | null>(null);
   const [loggingOut, setLoggingOut] = React.useState(false);
 
@@ -95,11 +96,12 @@ export function WorkspaceShell({ children }: { children: React.ReactNode }) {
       if (event.key === 'Escape') {
         if (isNavigationOpen) setNavigationOpen(false);
         if (searchOpen) setSearchOpen(false);
+        if (globalAiOpen) setGlobalAiOpen(false);
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [isNavigationOpen, searchOpen, setNavigationOpen]);
+  }, [isNavigationOpen, searchOpen, globalAiOpen, setNavigationOpen]);
 
   const handleThemeChange = async (nextTheme: ThemePreference) => {
     setTheme(nextTheme);
@@ -271,14 +273,14 @@ export function WorkspaceShell({ children }: { children: React.ReactNode }) {
 
       {/* Main content area — fixed header + independently scrolling outlet */}
       <div className="relative flex min-w-0 flex-1 flex-col overflow-hidden">
-        <header className="z-30 flex h-16 shrink-0 items-center justify-between gap-3 border-b border-border/70 bg-background/80 px-4 backdrop-blur-md sm:px-6">
-          <div className="flex items-center gap-3">
+        <header className="z-30 flex h-16 shrink-0 items-center justify-between gap-1.5 border-b border-border/70 bg-background/80 px-2.5 backdrop-blur-md sm:gap-3 sm:px-6">
+          <div className="flex min-w-0 items-center gap-2 sm:gap-3">
             <Button
               type="button"
               variant="ghost"
               size="icon"
               aria-label="Open navigation menu"
-              className="lg:hidden"
+              className="size-8 shrink-0 sm:size-9 lg:hidden"
               onClick={() => setNavigationOpen(true)}
             >
               <Menu className="size-5" aria-hidden="true" />
@@ -326,16 +328,28 @@ export function WorkspaceShell({ children }: { children: React.ReactNode }) {
             </button>
           </div>
 
-          <div className="flex items-center gap-1.5 sm:gap-2">
+          <div className="flex shrink-0 items-center gap-1 sm:gap-2">
             <Button
               type="button"
               variant="ghost"
               size="icon"
               aria-label="Open global search"
-              className="sm:hidden"
+              className="size-8 sm:hidden"
               onClick={() => setSearchOpen(true)}
             >
               <Search className="size-4" aria-hidden="true" />
+            </Button>
+
+            <Button
+              type="button"
+              variant={globalAiOpen ? 'secondary' : 'ghost'}
+              size="icon"
+              aria-label="Global AI Assistant"
+              title="Global AI Assistant"
+              className="size-8 sm:size-9"
+              onClick={() => setGlobalAiOpen((prev) => !prev)}
+            >
+              <Sparkles className="size-4 text-primary" aria-hidden="true" />
             </Button>
 
             <DropdownMenu>
@@ -450,6 +464,7 @@ export function WorkspaceShell({ children }: { children: React.ReactNode }) {
       </div>
 
       <GlobalSearchDialog open={searchOpen} onClose={() => setSearchOpen(false)} />
+      <GlobalAssistantPopup open={globalAiOpen} onClose={() => setGlobalAiOpen(false)} />
       <ConfirmDialog
         open={logoutDraftCount !== null}
         title="Unsaved changes on this device"

@@ -64,7 +64,8 @@ describe('CookieService', () => {
     const service = new CookieService(createConfigMock({ 'auth.cookieSecure': true }));
     const cookie = jest.fn();
     const clearCookie = jest.fn();
-    const res = { cookie, clearCookie } as unknown as Response;
+    const setHeader = jest.fn();
+    const res = { cookie, clearCookie, setHeader } as unknown as Response;
 
     service.setAuthCookies(res, {
       accessToken: 'acc',
@@ -96,6 +97,7 @@ describe('CookieService', () => {
       'csrf',
       expect.objectContaining({ httpOnly: false, secure: true, sameSite: 'lax', path: '/' }),
     );
+    expect(setHeader).toHaveBeenCalledWith('X-CSRF-Token', 'csrf');
 
     service.clearAuthCookies(res);
     expect(clearCookie).toHaveBeenCalledTimes(3);
@@ -104,7 +106,8 @@ describe('CookieService', () => {
   it('omits maxAge on refresh cookie when rememberMe is false', () => {
     const service = new CookieService(createConfigMock());
     const cookie = jest.fn();
-    service.setAuthCookies({ cookie } as unknown as Response, {
+    const setHeader = jest.fn();
+    service.setAuthCookies({ cookie, setHeader } as unknown as Response, {
       accessToken: 'acc',
       refreshToken: 'ref',
       csrfToken: 'csrf',

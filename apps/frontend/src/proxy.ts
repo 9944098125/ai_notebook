@@ -1,5 +1,7 @@
 import { type NextRequest, NextResponse } from 'next/server';
 
+import { env } from '@/config/env';
+
 const ACCESS_TOKEN_COOKIE = 'souvenir_access_token';
 const CSRF_TOKEN_COOKIE = 'souvenir_csrf_token';
 
@@ -14,6 +16,14 @@ const PROTECTED_PREFIXES = [
   '/account',
 ];
 
+function isCrossOriginApi(request: NextRequest): boolean {
+  try {
+    return new URL(env.NEXT_PUBLIC_API_URL).origin !== request.nextUrl.origin;
+  } catch {
+    return false;
+  }
+}
+
 export function proxy(request: NextRequest) {
   const { pathname, search } = request.nextUrl;
   const isProtected = PROTECTED_PREFIXES.some(
@@ -21,6 +31,13 @@ export function proxy(request: NextRequest) {
   );
 
   if (!isProtected) {
+    return NextResponse.next();
+  }
+
+  // When the API is hosted on a different origin (e.g. Vercel -> Railway), cookies belong
+  // to the API origin and are invisible to Next.js edge middleware; client-side WorkspaceProvider
+  // / ProtectedGate handles session verification via /api/auth/me with credentials: 'include'.
+  if (isCrossOriginApi(request)) {
     return NextResponse.next();
   }
 

@@ -33,13 +33,19 @@ export function SecuritySection({ user, regional }: SecuritySectionProps) {
   const logout = useAuthStore((state) => state.logout);
   const { preferences, setPreferences } = useWorkspace();
   const [aiSaving, setAiSaving] = React.useState(false);
+  const [aiError, setAiError] = React.useState<string | null>(null);
   const aiEnabled = preferences?.privacy?.aiEnabled !== false;
 
   const handleToggleAiPrivacy = async () => {
     setAiSaving(true);
+    setAiError(null);
     try {
       const updated = await updatePreferences({ privacy: { aiEnabled: !aiEnabled } });
       setPreferences(updated);
+    } catch (error) {
+      setAiError(
+        error instanceof ApiClientError ? error.message : 'Unable to update AI privacy setting.',
+      );
     } finally {
       setAiSaving(false);
     }
@@ -337,6 +343,11 @@ export function SecuritySection({ user, regional }: SecuritySectionProps) {
                 ? 'Only content you explicitly select as context is shared with the AI provider.'
                 : 'AI requests are blocked across your workspace until you re-enable them.'}
             </p>
+            {aiError ? (
+              <p role="alert" className="mt-1.5 text-xs text-destructive">
+                {aiError}
+              </p>
+            ) : null}
           </div>
           <Button
             type="button"

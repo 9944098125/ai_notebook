@@ -4,12 +4,21 @@ import { type Model, Types } from 'mongoose';
 
 import { ApiErrorCode, AppException } from '../../common/exceptions/error-codes';
 import { InMemoryRateLimiter } from '../../common/rate-limit/rate-limit.service';
+import {
+  OpenAiAudioService,
+  type OpenAiSpeechResult,
+  type OpenAiTranscriptionResult,
+} from '../../integrations/openai/openai-audio.service';
 import { OpenRouterService } from '../../integrations/openrouter/openrouter.service';
+import { Notebook } from '../notebooks/schemas/notebook.schema';
 import { SearchService } from '../search/search.service';
 import { UsersService } from '../users/users.service';
 import {
   AI_MAX_CONVERSATIONS_PER_USER,
   AI_MAX_MESSAGES_PER_CONVERSATION,
+  GLOBAL_AI_TASK_TYPES,
+  NOTEBOOK_AI_TASK_TYPES,
+  type AiScope,
   type AiTaskType,
 } from './ai.constants';
 import { AiContextService } from './ai-context.service';
@@ -40,6 +49,8 @@ function toObjectId(id: string, fieldName: string): Types.ObjectId {
 function toConversationDto(doc: AiConversationDocument): AiConversationSummaryDto {
   return {
     id: doc._id.toString(),
+    scope: doc.scope ?? 'global',
+    notebookId: doc.notebookId ? doc.notebookId.toString() : null,
     title: doc.title,
     contextRefs: {
       topicIds: doc.contextRefs?.topicIds ?? [],
@@ -76,6 +87,11 @@ export class AiService {
     maxRequests: 20,
   });
 
+  private readonly audioLimiter = new InMemoryRateLimiter({
+    ttlMs: 60_000,
+    maxRequests: 20,
+  });
+
   constructor(
     @InjectModel(AiConversation.name)
     private readonly conversationModel: Model<AiConversation>,
@@ -83,7 +99,10 @@ export class AiService {
     private readonly messageModel: Model<AiMessage>,
     @InjectModel(AiActionPlan.name)
     private readonly planModel: Model<AiActionPlan>,
+    @InjectModel(Notebook.name)
+    private readonly notebookModel: Model<Notebook>,
     private readonly openRouterService: OpenRouterService,
+    private readonly openAiAudioService: OpenAiAudioService,
     private readonly contextService: AiContextService,
     private readonly plansService: AiPlansService,
     @Inject(forwardRef(() => UsersService))
@@ -96,6 +115,10 @@ export class AiService {
   async getStatus(ownerId: string): Promise<{
     available: boolean;
     model: string | null;
+    audioAvailable: boolean;
+    sttModel: string;
+    ttsModel: string;
+    ttsVoice: string;
     aiEnabled: boolean;
   }> {
     const prefs = await this.usersService.getPreferences(ownerId);
@@ -108,9 +131,14 @@ export class AiService {
         model = null;
       }
     }
+    const audioModels = this.openAiAudioService.getConfiguredModels();
     return {
       available,
       model,
+      audioAvailable: this.openAiAudioService.isAvailable(),
+      sttModel: audioModels.sttModel,
+      ttsModel: audioModels.ttsModel,
+      ttsVoice: audioModels.ttsVoice,
       aiEnabled: prefs.privacy?.aiEnabled !== false,
     };
   }
@@ -119,17 +147,51 @@ export class AiService {
     const prefs = await this.usersService.getPreferences(ownerId);
     if (prefs.privacy?.aiEnabled === false) {
       throw new AppException(
-        ApiErrorCode.FORBIDDEN,
+        ApiErrorCode.AI_DISABLED,
         'AI Assistant is disabled in your privacy settings. Enable AI assistance in Settings to continue.',
         HttpStatus.FORBIDDEN,
       );
     }
   }
 
-  async listConversations(ownerId: string): Promise<AiConversationSummaryDto[]> {
+  private async assertOwnedNotebook(ownerId: string, notebookId: string): Promise<Types.ObjectId> {
     const ownerOid = toObjectId(ownerId, 'ownerId');
+    const notebookOid = toObjectId(notebookId, 'notebookId');
+    const exists = await this.notebookModel.exists({ _id: notebookOid, ownerId: ownerOid }).exec();
+    if (!exists) {
+      throw new AppException(ApiErrorCode.NOT_FOUND, 'Notebook not found.', HttpStatus.NOT_FOUND);
+    }
+    return notebookOid;
+  }
+
+  async listConversations(
+    ownerId: string,
+    scope: AiScope = 'global',
+    notebookId?: string,
+  ): Promise<AiConversationSummaryDto[]> {
+    const ownerOid = toObjectId(ownerId, 'ownerId');
+    let filter: Record<string, unknown>;
+
+    if (scope === 'notebook') {
+      if (!notebookId) {
+        throw new AppException(
+          ApiErrorCode.VALIDATION_ERROR,
+          'notebookId is required when listing notebook conversations.',
+          HttpStatus.BAD_REQUEST,
+        );
+      }
+      const notebookOid = await this.assertOwnedNotebook(ownerId, notebookId);
+      filter = { ownerId: ownerOid, scope: 'notebook', notebookId: notebookOid };
+    } else {
+      // Preserve legacy Prompt 19 conversations (without scope field) under global scope.
+      filter = {
+        ownerId: ownerOid,
+        $or: [{ scope: 'global' }, { scope: { $exists: false } }],
+      };
+    }
+
     const docs = await this.conversationModel
-      .find({ ownerId: ownerOid })
+      .find(filter)
       .sort({ lastMessageAt: -1, _id: -1 })
       .limit(AI_MAX_CONVERSATIONS_PER_USER)
       .exec();
@@ -141,21 +203,55 @@ export class AiService {
     dto: CreateAiConversationDto,
   ): Promise<AiConversationSummaryDto> {
     const ownerOid = toObjectId(ownerId, 'ownerId');
-    const count = await this.conversationModel.countDocuments({ ownerId: ownerOid }).exec();
+    const scope: AiScope = dto.scope ?? 'global';
+    let notebookOid: Types.ObjectId | null = null;
+
+    if (scope === 'notebook') {
+      if (!dto.notebookId) {
+        throw new AppException(
+          ApiErrorCode.VALIDATION_ERROR,
+          'notebookId is required for a Notebook Assistant conversation.',
+          HttpStatus.BAD_REQUEST,
+        );
+      }
+      notebookOid = await this.assertOwnedNotebook(ownerId, dto.notebookId);
+    } else if (dto.notebookId) {
+      throw new AppException(
+        ApiErrorCode.FORBIDDEN,
+        'Global Assistant conversations cannot be bound to an individual notebook.',
+        HttpStatus.FORBIDDEN,
+      );
+    }
+
+    const count = await this.conversationModel
+      .countDocuments(
+        scope === 'notebook'
+          ? { ownerId: ownerOid, scope: 'notebook', notebookId: notebookOid }
+          : { ownerId: ownerOid, $or: [{ scope: 'global' }, { scope: { $exists: false } }] },
+      )
+      .exec();
+
     if (count >= AI_MAX_CONVERSATIONS_PER_USER) {
       throw new AppException(
         ApiErrorCode.VALIDATION_ERROR,
-        `You can have at most ${AI_MAX_CONVERSATIONS_PER_USER} saved AI conversations. Delete an older conversation first.`,
+        `You can have at most ${AI_MAX_CONVERSATIONS_PER_USER} saved conversations in this scope.`,
         HttpStatus.BAD_REQUEST,
       );
     }
 
     if (dto.context) {
-      await this.contextService.assembleContext(ownerId, dto.context);
+      await this.contextService.assembleContext(
+        ownerId,
+        dto.context,
+        scope,
+        notebookOid?.toString() ?? null,
+      );
     }
 
     const created = await this.conversationModel.create({
       ownerId: ownerOid,
+      scope,
+      notebookId: notebookOid,
       title: dto.title?.trim() || 'New conversation',
       contextRefs: {
         topicIds: dto.context?.topicIds ?? [],
@@ -337,8 +433,32 @@ export class AiService {
       );
     }
 
+    const scope: AiScope = conversation.scope ?? 'global';
+    const scopedNotebookId = conversation.notebookId ? conversation.notebookId.toString() : null;
     const taskType: AiTaskType = dto.taskType ?? 'chat';
-    const assembled = await this.contextService.assembleContext(ownerId, dto.context);
+
+    // Strict permission separation between Global and Notebook assistants.
+    if (scope === 'global' && !GLOBAL_AI_TASK_TYPES.includes(taskType)) {
+      throw new AppException(
+        ApiErrorCode.FORBIDDEN,
+        `Task "${taskType}" is only available in the Notebook Assistant inside a notebook workspace.`,
+        HttpStatus.FORBIDDEN,
+      );
+    }
+    if (scope === 'notebook' && !NOTEBOOK_AI_TASK_TYPES.includes(taskType)) {
+      throw new AppException(
+        ApiErrorCode.FORBIDDEN,
+        `Task "${taskType}" is only available in the Global Assistant.`,
+        HttpStatus.FORBIDDEN,
+      );
+    }
+
+    const assembled = await this.contextService.assembleContext(
+      ownerId,
+      dto.context,
+      scope,
+      scopedNotebookId,
+    );
 
     const priorMessages = await this.messageModel
       .find({ ownerId: ownerOid, conversationId: conversationOid })
@@ -350,7 +470,9 @@ export class AiService {
     priorMessages.reverse();
 
     const { messages, expectsJson } = buildAiMessages({
+      scope,
       taskType,
+      mutationMode: dto.mutationMode,
       prompt: dto.prompt,
       contextText: assembled.contextText,
       selectedText: dto.context?.selectedText,
@@ -362,7 +484,6 @@ export class AiService {
       history: priorMessages.map((m) => ({ role: m.role, content: m.content })),
     });
 
-    // Optional owner-scoped related notes discovery via Prompt 18 SearchService.
     let relatedNotes: Array<{
       id: string;
       entityType: string;
@@ -372,7 +493,12 @@ export class AiService {
     }> = [];
     if (taskType === 'knowledge_organization' && this.searchService) {
       const searchRes = await this.searchService
-        .search(ownerId, { q: dto.prompt.slice(0, 120), page: 1, limit: 5 })
+        .search(ownerId, {
+          q: dto.prompt.slice(0, 120),
+          ...(scope === 'notebook' && scopedNotebookId ? { notebookId: scopedNotebookId } : {}),
+          page: 1,
+          limit: 5,
+        })
         .catch(() => null);
       if (searchRes) {
         relatedNotes = searchRes.items.map((item) => ({
@@ -385,7 +511,7 @@ export class AiService {
       }
     }
 
-    // Call OpenRouter BEFORE persisting user+assistant messages so failed calls leave clean history.
+    // ALL text and reasoning strictly routed through OpenRouterService.
     const aiResult =
       onDelta && !expectsJson
         ? await this.openRouterService.streamChat({ messages, signal }, onDelta)
@@ -395,7 +521,11 @@ export class AiService {
             signal,
           });
 
-    const validated = validateStructuredAiOutput(taskType, aiResult.content);
+    // Re-check AI privacy before persisting any AI-generated content or action plans
+    // in case the user disabled AI while the provider call was in flight.
+    await this.assertAiEnabled(ownerId);
+
+    const validated = validateStructuredAiOutput(taskType, aiResult.content, dto.mutationMode);
     let finalStructuredData = validated.structuredData;
     if (relatedNotes.length > 0) {
       finalStructuredData = {
@@ -432,16 +562,18 @@ export class AiService {
 
     let createdPlan: AiActionPlanDto | null = null;
     if (
-      taskType === 'action_plan' &&
+      scope === 'global' &&
+      taskType === 'global_crud' &&
       finalStructuredData &&
-      finalStructuredData.kind === 'action_plan' &&
-      Array.isArray(finalStructuredData.operations)
+      finalStructuredData.kind === 'global_crud' &&
+      Array.isArray(finalStructuredData.operations) &&
+      finalStructuredData.operations.length > 0
     ) {
-      createdPlan = await this.plansService.createPendingPlan(
+      createdPlan = await this.plansService.createPendingGlobalPlan(
         ownerId,
         conversationId,
         assistantMsg._id.toString(),
-        String(finalStructuredData.title ?? 'Proposed Notebook Action Plan'),
+        String(finalStructuredData.title ?? 'Proposed Workspace Action Plan'),
         finalStructuredData.operations as AiPlanOperationRecord[],
       );
       assistantMsg.structuredData = {
@@ -470,5 +602,50 @@ export class AiService {
       assistantMessage: toMessageDto(assistantMsg),
       plan: createdPlan,
     };
+  }
+
+  /**
+   * Speech-to-Text strictly routed to OpenAiAudioService.
+   */
+  async transcribeAudio(
+    ownerId: string,
+    buffer: Buffer,
+    mimeType: string,
+    language?: string,
+  ): Promise<OpenAiTranscriptionResult> {
+    const rateDecision = this.audioLimiter.consume(ownerId);
+    if (!rateDecision.allowed) {
+      throw new AppException(
+        ApiErrorCode.RATE_LIMIT_EXCEEDED,
+        `Audio request rate limit exceeded. Try again in ${rateDecision.retryAfterSeconds}s.`,
+        HttpStatus.TOO_MANY_REQUESTS,
+      );
+    }
+    await this.assertAiEnabled(ownerId);
+    const result = await this.openAiAudioService.transcribeAudio({ buffer, mimeType, language });
+    await this.assertAiEnabled(ownerId);
+    return result;
+  }
+
+  /**
+   * Text-to-Speech strictly routed to OpenAiAudioService.
+   */
+  async synthesizeSpeech(
+    ownerId: string,
+    text: string,
+    voice?: string,
+  ): Promise<OpenAiSpeechResult> {
+    const rateDecision = this.audioLimiter.consume(ownerId);
+    if (!rateDecision.allowed) {
+      throw new AppException(
+        ApiErrorCode.RATE_LIMIT_EXCEEDED,
+        `Audio request rate limit exceeded. Try again in ${rateDecision.retryAfterSeconds}s.`,
+        HttpStatus.TOO_MANY_REQUESTS,
+      );
+    }
+    await this.assertAiEnabled(ownerId);
+    const result = await this.openAiAudioService.synthesizeSpeech({ text, voice });
+    await this.assertAiEnabled(ownerId);
+    return result;
   }
 }

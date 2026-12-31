@@ -1,3 +1,5 @@
+export type AiScope = 'global' | 'notebook';
+
 export type AiTaskType =
   | 'chat'
   | 'writing'
@@ -9,7 +11,10 @@ export type AiTaskType =
   | 'practice_questions'
   | 'knowledge_organization'
   | 'diagram'
-  | 'action_plan';
+  | 'content_mutation'
+  | 'global_crud';
+
+export type AiMutationMode = 'insert' | 'replace' | 'rewrite' | 'delete';
 
 export type AiWritingAction =
   | 'continue'
@@ -28,6 +33,21 @@ export type AiExplainDepth = 'beginner' | 'intermediate' | 'advanced' | 'step_by
 export type AiSummaryStyle = 'key_points' | 'structured' | 'action_items' | 'revision_notes';
 export type AiDiagramType = 'flowchart' | 'mindmap' | 'sequence' | 'outline' | 'table';
 export type AiPlanStatus = 'pending' | 'partially_executed' | 'executed' | 'cancelled' | 'expired';
+
+export type GlobalAiActionType =
+  | 'create_topic'
+  | 'rename_topic'
+  | 'update_topic'
+  | 'archive_topic'
+  | 'restore_topic'
+  | 'delete_topic'
+  | 'create_notebook'
+  | 'rename_notebook'
+  | 'update_notebook'
+  | 'move_notebook'
+  | 'delete_notebook'
+  | 'favorite_notebook'
+  | 'unfavorite_notebook';
 
 export interface AiContextSelection {
   topicIds: string[];
@@ -50,11 +70,17 @@ export interface AiContextDisclosure {
 export interface AiStatus {
   available: boolean;
   model: string | null;
+  audioAvailable: boolean;
+  sttModel: string;
+  ttsModel: string;
+  ttsVoice: string;
   aiEnabled: boolean;
 }
 
 export interface AiConversationSummary {
   id: string;
+  scope: AiScope;
+  notebookId: string | null;
   title: string;
   contextRefs: {
     topicIds: string[];
@@ -98,6 +124,9 @@ export interface AiMessage {
   content: string;
   structuredData: {
     kind?: string;
+    mode?: AiMutationMode;
+    proposedText?: string;
+    targetHint?: string;
     cards?: AiFlashcard[];
     questions?: AiQuizQuestion[];
     mermaid?: string;
@@ -119,7 +148,7 @@ export interface AiMessage {
 
 export interface AiPlanOperation {
   actionId: string;
-  type: 'create_topic' | 'create_notebook' | 'create_page' | 'append_study_notes';
+  type: GlobalAiActionType;
   target: string;
   summary: string;
   payload: Record<string, unknown>;
@@ -130,6 +159,7 @@ export interface AiPlanOperation {
 
 export interface AiActionPlan {
   id: string;
+  scope: AiScope;
   conversationId: string;
   messageId: string | null;
   status: AiPlanStatus;
@@ -143,6 +173,7 @@ export interface AiActionPlan {
 export interface SendAiMessagePayload {
   prompt: string;
   taskType?: AiTaskType;
+  mutationMode?: AiMutationMode;
   writingAction?: AiWritingAction;
   explainDepth?: AiExplainDepth;
   summaryStyle?: AiSummaryStyle;

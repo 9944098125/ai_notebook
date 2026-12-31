@@ -4,9 +4,9 @@ import { type Model, Types } from 'mongoose';
 
 import { ApiErrorCode, AppException } from '../../common/exceptions/error-codes';
 import { NotebooksService } from '../notebooks/notebooks.service';
-import { PagesService } from '../pages/pages.service';
 import { TopicsService } from '../topics/topics.service';
-import { AI_PLAN_TTL_MS, type AiActionType } from './ai.constants';
+import { UsersService } from '../users/users.service';
+import { AI_PLAN_TTL_MS, GLOBAL_AI_ACTION_TYPES, type GlobalAiActionType } from './ai.constants';
 import type { AiActionPlanDto } from './dto/ai.dto';
 import {
   AiActionPlan,
@@ -25,35 +25,10 @@ function toObjectId(id: string, fieldName: string): Types.ObjectId {
   return new Types.ObjectId(id);
 }
 
-function markdownToTiptapParagraphs(markdown: string): Array<Record<string, unknown>> {
-  const lines = markdown
-    .split('\n')
-    .map((l) => l.trim())
-    .filter(Boolean);
-
-  if (lines.length === 0) {
-    return [{ type: 'paragraph', content: [] }];
-  }
-
-  return lines.slice(0, 120).map((line) => {
-    const headingMatch = /^(#{1,4})\s+(.+)$/.exec(line);
-    if (headingMatch && headingMatch[1] && headingMatch[2]) {
-      return {
-        type: 'heading',
-        attrs: { level: headingMatch[1].length },
-        content: [{ type: 'text', text: headingMatch[2].trim() }],
-      };
-    }
-    return {
-      type: 'paragraph',
-      content: [{ type: 'text', text: line.replace(/^[-*]\s+/, '• ') }],
-    };
-  });
-}
-
 export function toAiActionPlanDto(doc: AiActionPlanDocument): AiActionPlanDto {
   return {
     id: doc._id.toString(),
+    scope: doc.scope ?? 'global',
     conversationId: doc.conversationId.toString(),
     messageId: doc.messageId ? doc.messageId.toString() : null,
     status: doc.status,
@@ -74,6 +49,8 @@ export function toAiActionPlanDto(doc: AiActionPlanDocument): AiActionPlanDto {
   };
 }
 
+const ALLOWED_GLOBAL_ACTIONS = new Set<string>(GLOBAL_AI_ACTION_TYPES);
+
 @Injectable()
 export class AiPlansService {
   constructor(
@@ -83,11 +60,23 @@ export class AiPlansService {
     private readonly topicsService: TopicsService,
     @Inject(forwardRef(() => NotebooksService))
     private readonly notebooksService: NotebooksService,
-    @Inject(forwardRef(() => PagesService))
-    private readonly pagesService: PagesService,
+    @Inject(forwardRef(() => UsersService))
+    private readonly usersService?: UsersService,
   ) {}
 
-  async createPendingPlan(
+  private async assertAiEnabled(ownerId: string): Promise<void> {
+    if (!this.usersService) return;
+    const prefs = await this.usersService.getPreferences(ownerId);
+    if (prefs.privacy?.aiEnabled === false) {
+      throw new AppException(
+        ApiErrorCode.AI_DISABLED,
+        'AI Assistant is disabled in your privacy settings. Enable AI assistance in Settings to continue.',
+        HttpStatus.FORBIDDEN,
+      );
+    }
+  }
+
+  async createPendingGlobalPlan(
     ownerId: string,
     conversationId: string,
     messageId: string | null,
@@ -98,13 +87,23 @@ export class AiPlansService {
     const conversationOid = toObjectId(conversationId, 'conversationId');
     const messageOid = messageId ? toObjectId(messageId, 'messageId') : null;
 
+    const validatedOps = operations.filter((op) => ALLOWED_GLOBAL_ACTIONS.has(op.type));
+    if (validatedOps.length === 0) {
+      throw new AppException(
+        ApiErrorCode.FORBIDDEN,
+        'Global Assistant can only propose Topic, Notebook, and Favorite actions.',
+        HttpStatus.FORBIDDEN,
+      );
+    }
+
     const created = await this.planModel.create({
       ownerId: ownerOid,
+      scope: 'global',
       conversationId: conversationOid,
       messageId: messageOid,
       status: 'pending',
       title: title.trim().slice(0, 160),
-      operations,
+      operations: validatedOps,
       expiresAt: new Date(Date.now() + AI_PLAN_TTL_MS),
       executedAt: null,
     });
@@ -117,6 +116,8 @@ export class AiPlansService {
     planId: string,
     selectedActionIds: string[],
   ): Promise<AiActionPlanDto> {
+    await this.assertAiEnabled(ownerId);
+
     const ownerOid = toObjectId(ownerId, 'ownerId');
     const planOid = toObjectId(planId, 'planId');
 
@@ -126,6 +127,14 @@ export class AiPlansService {
         ApiErrorCode.NOT_FOUND,
         'Action plan not found.',
         HttpStatus.NOT_FOUND,
+      );
+    }
+
+    if ((plan.scope ?? 'global') !== 'global') {
+      throw new AppException(
+        ApiErrorCode.FORBIDDEN,
+        'Notebook Assistant cannot execute Global Assistant plans.',
+        HttpStatus.FORBIDDEN,
       );
     }
 
@@ -151,32 +160,79 @@ export class AiPlansService {
     }
 
     const selectedSet = new Set(selectedActionIds);
+    const hasSelectedPending = (plan.operations ?? []).some(
+      (op) => selectedSet.has(op.actionId) && op.status === 'pending',
+    );
+    if (!hasSelectedPending) {
+      throw new AppException(
+        ApiErrorCode.VALIDATION_ERROR,
+        'Select at least one pending action to execute.',
+        HttpStatus.BAD_REQUEST,
+      );
+    }
+
+    // Atomically claim the pending plan to prevent concurrent duplicate approvals.
+    const claimed = await this.planModel
+      .findOneAndUpdate(
+        { _id: planOid, ownerId: ownerOid, status: 'pending' },
+        { $set: { status: 'partially_executed' } },
+        { new: true },
+      )
+      .exec();
+    if (!claimed) {
+      const latest = await this.planModel.findOne({ _id: planOid, ownerId: ownerOid }).exec();
+      if (latest && (latest.status === 'executed' || latest.status === 'partially_executed')) {
+        return toAiActionPlanDto(latest);
+      }
+      throw new AppException(
+        ApiErrorCode.CONFLICT,
+        'This action plan is no longer pending.',
+        HttpStatus.CONFLICT,
+      );
+    }
+
     let lastCreatedTopicId: string | undefined;
-    let lastCreatedNotebookId: string | undefined;
     let succeeded = 0;
     let failed = 0;
 
-    for (const op of plan.operations) {
+    for (const op of claimed.operations) {
+      if (op.status !== 'pending') {
+        continue;
+      }
       if (!selectedSet.has(op.actionId)) {
         op.status = 'skipped';
         continue;
       }
 
+      if (!ALLOWED_GLOBAL_ACTIONS.has(op.type)) {
+        op.status = 'failed';
+        op.error = 'Operation is outside the Global Assistant allowlist.';
+        failed += 1;
+        continue;
+      }
+
+      if (!op.payload || typeof op.payload !== 'object' || Array.isArray(op.payload)) {
+        op.status = 'failed';
+        op.error = 'Persisted action payload is invalid.';
+        failed += 1;
+        continue;
+      }
+
       try {
-        const resultId = await this.executeSingleOperation(
+        const resultId = await this.executeGlobalOperation(
           ownerId,
           op.type,
           op.payload,
           lastCreatedTopicId,
-          lastCreatedNotebookId,
         );
         op.status = 'completed';
         op.resultId = resultId;
         op.error = null;
         succeeded += 1;
 
-        if (op.type === 'create_topic') lastCreatedTopicId = resultId;
-        if (op.type === 'create_notebook') lastCreatedNotebookId = resultId;
+        if (op.type === 'create_topic') {
+          lastCreatedTopicId = resultId;
+        }
       } catch (err: unknown) {
         op.status = 'failed';
         op.error = err instanceof Error ? err.message.slice(0, 200) : 'Operation failed.';
@@ -184,16 +240,14 @@ export class AiPlansService {
       }
     }
 
-    plan.status =
-      failed > 0 && succeeded > 0
-        ? 'partially_executed'
-        : failed > 0
-          ? 'partially_executed'
-          : 'executed';
-    plan.executedAt = new Date();
-    await plan.save();
+    claimed.status = failed > 0 && succeeded >= 0 ? 'partially_executed' : 'executed';
+    if (failed === 0) {
+      claimed.status = 'executed';
+    }
+    claimed.executedAt = new Date();
+    await claimed.save();
 
-    return toAiActionPlanDto(plan);
+    return toAiActionPlanDto(claimed);
   }
 
   async cancelPlan(ownerId: string, planId: string): Promise<AiActionPlanDto> {
@@ -225,26 +279,109 @@ export class AiPlansService {
     return toAiActionPlanDto(plan);
   }
 
-  private async executeSingleOperation(
+  private async resolveTopicIdByRef(
     ownerId: string,
-    type: AiActionType,
+    payload: Record<string, unknown>,
+  ): Promise<string> {
+    if (typeof payload.topicId === 'string' && Types.ObjectId.isValid(payload.topicId)) {
+      return payload.topicId;
+    }
+    const hint =
+      typeof payload.targetTitle === 'string'
+        ? payload.targetTitle.trim()
+        : typeof payload.title === 'string'
+          ? payload.title.trim()
+          : '';
+    if (hint) {
+      const list = await this.topicsService.list(ownerId, { search: hint, page: 1, limit: 5 });
+      const exact = list.items.find((t) => t.title.toLowerCase() === hint.toLowerCase());
+      if (exact) return exact.id;
+    }
+    throw new AppException(
+      ApiErrorCode.VALIDATION_ERROR,
+      'A valid owned topicId is required for this topic operation.',
+      HttpStatus.BAD_REQUEST,
+    );
+  }
+
+  private async resolveNotebookIdByRef(
+    ownerId: string,
+    payload: Record<string, unknown>,
+  ): Promise<string> {
+    if (typeof payload.notebookId === 'string' && Types.ObjectId.isValid(payload.notebookId)) {
+      return payload.notebookId;
+    }
+    const hint =
+      typeof payload.targetTitle === 'string'
+        ? payload.targetTitle.trim()
+        : typeof payload.title === 'string'
+          ? payload.title.trim()
+          : '';
+    if (hint) {
+      const list = await this.notebooksService.list(ownerId, {
+        search: hint,
+        page: 1,
+        limit: 5,
+      });
+      const exact = list.items.find((n) => n.title.toLowerCase() === hint.toLowerCase());
+      if (exact) return exact.id;
+    }
+    throw new AppException(
+      ApiErrorCode.VALIDATION_ERROR,
+      'A valid owned notebookId is required for this notebook operation.',
+      HttpStatus.BAD_REQUEST,
+    );
+  }
+
+  private async executeGlobalOperation(
+    ownerId: string,
+    type: GlobalAiActionType,
     payload: Record<string, unknown>,
     fallbackTopicId?: string,
-    fallbackNotebookId?: string,
   ): Promise<string> {
     const title =
       typeof payload.title === 'string' && payload.title.trim()
         ? payload.title.trim().slice(0, 120)
-        : 'AI Study Item';
+        : '';
 
     switch (type) {
       case 'create_topic': {
         const created = await this.topicsService.create(ownerId, {
-          title,
+          title: title || 'New Topic',
           description:
             typeof payload.description === 'string' ? payload.description.trim().slice(0, 500) : '',
         });
         return created.id;
+      }
+
+      case 'rename_topic':
+      case 'update_topic': {
+        const topicId = await this.resolveTopicIdByRef(ownerId, payload);
+        const updated = await this.topicsService.update(ownerId, topicId, {
+          ...(title ? { title } : {}),
+          ...(typeof payload.description === 'string'
+            ? { description: payload.description.trim().slice(0, 500) }
+            : {}),
+        });
+        return updated.id;
+      }
+
+      case 'archive_topic': {
+        const topicId = await this.resolveTopicIdByRef(ownerId, payload);
+        const updated = await this.topicsService.archive(ownerId, topicId);
+        return updated.id;
+      }
+
+      case 'restore_topic': {
+        const topicId = await this.resolveTopicIdByRef(ownerId, payload);
+        const updated = await this.topicsService.restore(ownerId, topicId);
+        return updated.id;
+      }
+
+      case 'delete_topic': {
+        const topicId = await this.resolveTopicIdByRef(ownerId, payload);
+        const res = await this.topicsService.remove(ownerId, topicId);
+        return res.deletedId;
       }
 
       case 'create_notebook': {
@@ -253,78 +390,61 @@ export class AiPlansService {
             ? payload.topicId
             : fallbackTopicId;
         const created = await this.notebooksService.create(ownerId, {
-          title,
+          title: title || 'New Notebook',
           description:
             typeof payload.description === 'string' ? payload.description.trim().slice(0, 500) : '',
+          ...(typeof payload.subtitle === 'string'
+            ? { subtitle: payload.subtitle.trim().slice(0, 160) }
+            : {}),
           ...(rawTopicId ? { topicId: rawTopicId } : {}),
         });
         return created.id;
       }
 
-      case 'create_page': {
-        const notebookId =
-          typeof payload.notebookId === 'string' && Types.ObjectId.isValid(payload.notebookId)
-            ? payload.notebookId
-            : fallbackNotebookId;
-        if (!notebookId) {
-          throw new AppException(
-            ApiErrorCode.VALIDATION_ERROR,
-            'A valid owned notebookId is required to create a page.',
-            HttpStatus.BAD_REQUEST,
-          );
-        }
-        const created = await this.pagesService.createPage(ownerId, notebookId, {
-          title,
-          templateId: 'study_notes',
+      case 'rename_notebook':
+      case 'update_notebook': {
+        const notebookId = await this.resolveNotebookIdByRef(ownerId, payload);
+        const updated = await this.notebooksService.update(ownerId, notebookId, {
+          ...(title ? { title } : {}),
+          ...(typeof payload.description === 'string'
+            ? { description: payload.description.trim().slice(0, 500) }
+            : {}),
+          ...(typeof payload.subtitle === 'string'
+            ? { subtitle: payload.subtitle.trim().slice(0, 160) }
+            : {}),
         });
-        const markdown = typeof payload.markdown === 'string' ? payload.markdown.trim() : '';
-        if (markdown) {
-          const nextDoc: Record<string, unknown> = {
-            type: 'doc',
-            version: created.documentVersion,
-            content: markdownToTiptapParagraphs(markdown),
-          };
-          await this.pagesService.updatePageDocument(ownerId, notebookId, created.id, {
-            expectedRevision: created.revision,
-            document: nextDoc,
-          });
-        }
-        return created.id;
+        return updated.id;
       }
 
-      case 'append_study_notes': {
-        const notebookId =
-          typeof payload.notebookId === 'string' && Types.ObjectId.isValid(payload.notebookId)
-            ? payload.notebookId
-            : fallbackNotebookId;
-        const pageId =
-          typeof payload.pageId === 'string' && Types.ObjectId.isValid(payload.pageId)
-            ? payload.pageId
-            : '';
-        if (!notebookId || !pageId) {
-          throw new AppException(
-            ApiErrorCode.VALIDATION_ERROR,
-            'Valid notebookId and pageId are required to append study notes.',
-            HttpStatus.BAD_REQUEST,
-          );
-        }
-        const current = await this.pagesService.getPage(ownerId, notebookId, pageId);
-        const markdown =
-          typeof payload.markdown === 'string' && payload.markdown.trim()
-            ? payload.markdown.trim()
-            : title;
-        const existingContent = Array.isArray(current.document?.content)
-          ? current.document.content
-          : [];
-        const nextDoc: Record<string, unknown> = {
-          type: 'doc',
-          version: current.documentVersion,
-          content: [...existingContent, ...markdownToTiptapParagraphs(markdown)],
-        };
-        const updated = await this.pagesService.updatePageDocument(ownerId, notebookId, pageId, {
-          expectedRevision: current.revision,
-          document: nextDoc,
+      case 'move_notebook': {
+        const notebookId = await this.resolveNotebookIdByRef(ownerId, payload);
+        const targetTopicId =
+          payload.topicId === null || payload.topicId === ''
+            ? null
+            : typeof payload.topicId === 'string' && Types.ObjectId.isValid(payload.topicId)
+              ? payload.topicId
+              : (fallbackTopicId ?? null);
+        const updated = await this.notebooksService.update(ownerId, notebookId, {
+          topicId: targetTopicId,
         });
+        return updated.id;
+      }
+
+      case 'delete_notebook': {
+        const notebookId = await this.resolveNotebookIdByRef(ownerId, payload);
+        const res = await this.notebooksService.remove(ownerId, notebookId);
+        return res.deletedId;
+      }
+
+      case 'favorite_notebook': {
+        const notebookId = await this.resolveNotebookIdByRef(ownerId, payload);
+        const updated = await this.notebooksService.setFavorite(ownerId, notebookId, true);
+        return updated.id;
+      }
+
+      case 'unfavorite_notebook': {
+        const notebookId = await this.resolveNotebookIdByRef(ownerId, payload);
+        const updated = await this.notebooksService.setFavorite(ownerId, notebookId, false);
         return updated.id;
       }
     }

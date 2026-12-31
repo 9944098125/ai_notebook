@@ -1,12 +1,12 @@
 import { forwardRef, Module } from '@nestjs/common';
 import { MongooseModule } from '@nestjs/mongoose';
 
+import { OpenAiAudioModule } from '../../integrations/openai/openai-audio.module';
 import { OpenRouterModule } from '../../integrations/openrouter/openrouter.module';
 import { AuthModule } from '../auth/auth.module';
 import { NotebooksModule } from '../notebooks/notebooks.module';
 import { Notebook, NotebookSchema } from '../notebooks/schemas/notebook.schema';
 import { PageObject, PageObjectSchema } from '../page-objects/schemas/page-object.schema';
-import { PagesModule } from '../pages/pages.module';
 import { NotebookPage, NotebookPageSchema } from '../pages/schemas/notebook-page.schema';
 import { SearchModule } from '../search/search.module';
 import { Topic, TopicSchema } from '../topics/schemas/topic.schema';
@@ -32,11 +32,11 @@ import { AiMessage, AiMessageSchema } from './schemas/ai-message.schema';
       { name: PageObject.name, schema: PageObjectSchema },
     ]),
     OpenRouterModule,
+    OpenAiAudioModule,
     forwardRef(() => UsersModule),
     forwardRef(() => AuthModule),
     forwardRef(() => TopicsModule),
     forwardRef(() => NotebooksModule),
-    forwardRef(() => PagesModule),
     forwardRef(() => SearchModule),
   ],
   controllers: [AiController],

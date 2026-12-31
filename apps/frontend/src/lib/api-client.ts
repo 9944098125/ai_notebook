@@ -49,6 +49,18 @@ export class ApiClientError extends Error {
 }
 
 let inFlightRefresh: Promise<boolean> | null = null;
+let inMemoryCsrfToken: string | null = null;
+
+export function getActiveCsrfToken(): string | null {
+  return readCookieValue(CSRF_COOKIE_NAME) || inMemoryCsrfToken;
+}
+
+function captureCsrfFromResponse(response: Response): void {
+  const headerToken = response.headers.get(CSRF_HEADER_NAME);
+  if (headerToken && headerToken.trim()) {
+    inMemoryCsrfToken = headerToken.trim();
+  }
+}
 
 async function performTokenRefresh(): Promise<boolean> {
   if (inFlightRefresh) {
@@ -58,7 +70,7 @@ async function performTokenRefresh(): Promise<boolean> {
   inFlightRefresh = (async () => {
     try {
       const headers = new Headers();
-      const csrfToken = readCookieValue(CSRF_COOKIE_NAME);
+      const csrfToken = getActiveCsrfToken();
       if (csrfToken) {
         headers.set(CSRF_HEADER_NAME, csrfToken);
       }
@@ -68,6 +80,7 @@ async function performTokenRefresh(): Promise<boolean> {
         credentials: 'include',
         headers,
       });
+      captureCsrfFromResponse(response);
       return response.ok;
     } catch {
       return false;
@@ -89,13 +102,22 @@ export async function apiRequest<T>(path: string, options: ApiRequestOptions = {
   const method = (options.method ?? 'GET').toUpperCase();
   const url = `${env.NEXT_PUBLIC_API_URL.replace(/\/+$/, '')}${normalizedPath}`;
 
+  if (
+    STATE_CHANGING_METHODS.has(method) &&
+    !REFRESH_EXCLUDED_PATHS.has(normalizedPath) &&
+    !getActiveCsrfToken() &&
+    !options.skipRefresh
+  ) {
+    await performTokenRefresh();
+  }
+
   const isFormData = typeof FormData !== 'undefined' && options.body instanceof FormData;
   const headers = new Headers(options.headers);
   if (options.body !== undefined && !isFormData && !headers.has('Content-Type')) {
     headers.set('Content-Type', 'application/json');
   }
   if (STATE_CHANGING_METHODS.has(method)) {
-    const csrfToken = readCookieValue(CSRF_COOKIE_NAME);
+    const csrfToken = getActiveCsrfToken();
     if (csrfToken) {
       headers.set(CSRF_HEADER_NAME, csrfToken);
     }
@@ -113,6 +135,12 @@ export async function apiRequest<T>(path: string, options: ApiRequestOptions = {
           ? (options.body as FormData)
           : JSON.stringify(options.body),
   });
+
+  captureCsrfFromResponse(response);
+
+  if (normalizedPath === '/auth/logout' && response.ok) {
+    inMemoryCsrfToken = null;
+  }
 
   if (
     response.status === 401 &&

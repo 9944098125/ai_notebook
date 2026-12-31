@@ -1,3 +1,6 @@
+export const AI_SCOPES = ['global', 'notebook'] as const;
+export type AiScope = (typeof AI_SCOPES)[number];
+
 export const AI_TASK_TYPES = [
   'chat',
   'writing',
@@ -9,9 +12,33 @@ export const AI_TASK_TYPES = [
   'practice_questions',
   'knowledge_organization',
   'diagram',
-  'action_plan',
+  'content_mutation',
+  'global_crud',
 ] as const;
 export type AiTaskType = (typeof AI_TASK_TYPES)[number];
+
+export const GLOBAL_AI_TASK_TYPES: readonly AiTaskType[] = [
+  'chat',
+  'global_crud',
+  'knowledge_organization',
+];
+
+export const NOTEBOOK_AI_TASK_TYPES: readonly AiTaskType[] = [
+  'chat',
+  'writing',
+  'explain',
+  'summarize',
+  'study_notes',
+  'flashcards',
+  'quiz',
+  'practice_questions',
+  'knowledge_organization',
+  'diagram',
+  'content_mutation',
+];
+
+export const AI_MUTATION_MODES = ['insert', 'replace', 'rewrite', 'delete'] as const;
+export type AiMutationMode = (typeof AI_MUTATION_MODES)[number];
 
 export const AI_WRITING_ACTIONS = [
   'continue',
@@ -42,13 +69,26 @@ export type AiSummaryStyle = (typeof AI_SUMMARY_STYLES)[number];
 export const AI_DIAGRAM_TYPES = ['flowchart', 'mindmap', 'sequence', 'outline', 'table'] as const;
 export type AiDiagramType = (typeof AI_DIAGRAM_TYPES)[number];
 
-export const AI_ACTION_TYPES = [
+/**
+ * Strict allowlist of Global Assistant application-level CRUD actions.
+ * Page document and canvas mutations are explicitly excluded.
+ */
+export const GLOBAL_AI_ACTION_TYPES = [
   'create_topic',
+  'rename_topic',
+  'update_topic',
+  'archive_topic',
+  'restore_topic',
+  'delete_topic',
   'create_notebook',
-  'create_page',
-  'append_study_notes',
+  'rename_notebook',
+  'update_notebook',
+  'move_notebook',
+  'delete_notebook',
+  'favorite_notebook',
+  'unfavorite_notebook',
 ] as const;
-export type AiActionType = (typeof AI_ACTION_TYPES)[number];
+export type GlobalAiActionType = (typeof GLOBAL_AI_ACTION_TYPES)[number];
 
 export const AI_PLAN_STATUSES = [
   'pending',

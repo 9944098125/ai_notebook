@@ -8,12 +8,14 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import type { AiFlashcard, AiMessage, AiQuizQuestion } from '../types';
 import { validateSafeMermaid } from '../utils';
+import { SpeakResponseButton } from './voice-controls';
 
 interface ResponseRendererProps {
   message: AiMessage;
   onCopy: (text: string) => void;
-  onInsertIntoPage: (text: string) => void;
+  onInsertIntoPage?: (text: string) => void;
   onRetry?: () => void;
+  onAudioError?: (message: string) => void;
 }
 
 function FlashcardsBlock({ cards }: { cards: AiFlashcard[] }) {
@@ -148,6 +150,7 @@ export function ResponseRenderer({
   onCopy,
   onInsertIntoPage,
   onRetry,
+  onAudioError,
 }: ResponseRendererProps) {
   const structured = message.structuredData;
   const mermaidCode =
@@ -230,16 +233,19 @@ export function ResponseRenderer({
           <Copy className="size-3" aria-hidden="true" />
           Copy
         </Button>
-        <Button
-          type="button"
-          variant="ghost"
-          size="sm"
-          className="h-7 gap-1 px-2 text-[11px]"
-          onClick={() => onInsertIntoPage(insertableText)}
-        >
-          <FilePlus2 className="size-3" aria-hidden="true" />
-          Insert into page
-        </Button>
+        <SpeakResponseButton text={message.content} onError={onAudioError} />
+        {onInsertIntoPage ? (
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            className="h-7 gap-1 px-2 text-[11px]"
+            onClick={() => onInsertIntoPage(insertableText)}
+          >
+            <FilePlus2 className="size-3" aria-hidden="true" />
+            Insert into page
+          </Button>
+        ) : null}
         {onRetry ? (
           <Button
             type="button"

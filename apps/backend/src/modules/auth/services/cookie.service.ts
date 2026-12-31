@@ -60,6 +60,8 @@ export class CookieService {
       csrfOptions.maxAge = bundle.refreshMaxAgeMs;
     }
     res.cookie(CSRF_TOKEN_COOKIE, bundle.csrfToken, csrfOptions);
+    // Expose CSRF token in a CORS-exposed header for cross-origin frontends (e.g. Vercel -> Railway).
+    res.setHeader('X-CSRF-Token', bundle.csrfToken);
   }
 
   clearAuthCookies(res: Response): void {

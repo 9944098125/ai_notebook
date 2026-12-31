@@ -1,5 +1,8 @@
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
 import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
 
 import { formatWithPreferences, getOrdinalDay } from './constants.ts';
 import {
@@ -143,4 +146,23 @@ test('getOrdinalDay and DD MMM YYYY format dates with matching ordinal suffixes'
     }),
     '15th Dec 2026, 08:00',
   );
+});
+
+test('security-section updates AI privacy state only after successful persistence and preserves state on error', () => {
+  const __dirname = path.dirname(fileURLToPath(import.meta.url));
+  const securitySrc = fs.readFileSync(
+    path.join(__dirname, 'components/security-section.tsx'),
+    'utf8',
+  );
+
+  // Only calls setPreferences(updated) after await updatePreferences(...) succeeds
+  assert.equal(
+    securitySrc.includes(
+      'const updated = await updatePreferences({ privacy: { aiEnabled: !aiEnabled } });\n      setPreferences(updated);',
+    ),
+    true,
+  );
+  // Catches failures, preserves previous preferences state, and surfaces inline alert
+  assert.equal(securitySrc.includes('setAiError('), true);
+  assert.equal(securitySrc.includes('role="alert"'), true);
 });

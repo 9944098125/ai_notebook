@@ -1,7 +1,7 @@
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
 import { type HydratedDocument, Types } from 'mongoose';
 
-import { AI_MAX_CONVERSATION_TITLE_LENGTH } from '../ai.constants';
+import { AI_MAX_CONVERSATION_TITLE_LENGTH, AI_SCOPES, type AiScope } from '../ai.constants';
 
 @Schema({ _id: false })
 export class AiConversationContextRefs {
@@ -32,6 +32,12 @@ export class AiConversation {
   @Prop({ type: Types.ObjectId, ref: 'User', required: true, index: true })
   ownerId!: Types.ObjectId;
 
+  @Prop({ type: String, enum: AI_SCOPES, default: 'global' })
+  scope!: AiScope;
+
+  @Prop({ type: Types.ObjectId, ref: 'Notebook', default: null })
+  notebookId!: Types.ObjectId | null;
+
   @Prop({
     type: String,
     required: true,
@@ -60,4 +66,4 @@ export class AiConversation {
 export type AiConversationDocument = HydratedDocument<AiConversation>;
 export const AiConversationSchema = SchemaFactory.createForClass(AiConversation);
 
-AiConversationSchema.index({ ownerId: 1, lastMessageAt: -1, _id: -1 });
+AiConversationSchema.index({ ownerId: 1, scope: 1, notebookId: 1, lastMessageAt: -1, _id: -1 });

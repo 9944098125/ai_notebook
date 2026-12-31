@@ -162,6 +162,12 @@ class OnboardingPreferencesSubdoc {
 }
 
 @Schema({ _id: false })
+class PrivacyPreferencesSubdoc {
+  @Prop({ type: Boolean, default: DEFAULT_USER_PREFERENCES.privacy.aiEnabled })
+  aiEnabled!: boolean;
+}
+
+@Schema({ _id: false })
 class UserPreferencesSubdoc {
   @Prop({
     type: AppearancePreferencesSubdoc,
@@ -201,6 +207,12 @@ class UserPreferencesSubdoc {
     default: () => ({ ...DEFAULT_USER_PREFERENCES.onboarding }),
   })
   onboarding!: OnboardingPreferencesSubdoc;
+
+  @Prop({
+    type: PrivacyPreferencesSubdoc,
+    default: () => ({ ...DEFAULT_USER_PREFERENCES.privacy }),
+  })
+  privacy!: PrivacyPreferencesSubdoc;
 }
 
 @Schema({

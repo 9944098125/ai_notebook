@@ -8,7 +8,7 @@ import { PageObject } from '../page-objects/schemas/page-object.schema';
 import { NotebookPage } from '../pages/schemas/notebook-page.schema';
 import { extractSearchableFieldsFromDocument } from '../search/utils/search-text.util';
 import { Topic } from '../topics/schemas/topic.schema';
-import { AI_MAX_CONTEXT_CHARS } from './ai.constants';
+import { AI_MAX_CONTEXT_CHARS, type AiScope } from './ai.constants';
 import type { AiContextDisclosureDto, AiContextSelectionDto } from './dto/ai.dto';
 
 export interface AssembledAiContext {
@@ -39,6 +39,8 @@ export class AiContextService {
   async assembleContext(
     ownerId: string,
     selection?: AiContextSelectionDto,
+    scope: AiScope = 'global',
+    scopedNotebookId?: string | null,
   ): Promise<AssembledAiContext> {
     const ownerOid = toObjectId(ownerId, 'ownerId');
     const topicIds = Array.from(new Set(selection?.topicIds ?? []));
@@ -46,6 +48,38 @@ export class AiContextService {
     const pageIds = Array.from(new Set(selection?.pageIds ?? []));
     const includeImages = Boolean(selection?.includeImages);
     const hasSelectedText = Boolean(selection?.selectedText?.trim());
+
+    if (scope === 'global' && (pageIds.length > 0 || hasSelectedText || includeImages)) {
+      throw new AppException(
+        ApiErrorCode.FORBIDDEN,
+        'Global Assistant cannot access individual notebook page contents, selected text, or page images. Use the Notebook Assistant inside that notebook.',
+        HttpStatus.FORBIDDEN,
+      );
+    }
+
+    if (scope === 'notebook') {
+      if (!scopedNotebookId) {
+        throw new AppException(
+          ApiErrorCode.VALIDATION_ERROR,
+          'Notebook Assistant requires a valid notebookId.',
+          HttpStatus.BAD_REQUEST,
+        );
+      }
+      if (topicIds.length > 0) {
+        throw new AppException(
+          ApiErrorCode.FORBIDDEN,
+          'Notebook Assistant is scoped to the active notebook and cannot load global topics.',
+          HttpStatus.FORBIDDEN,
+        );
+      }
+      if (notebookIds.some((id) => id !== scopedNotebookId)) {
+        throw new AppException(
+          ApiErrorCode.FORBIDDEN,
+          'Notebook Assistant cannot access other notebooks.',
+          HttpStatus.FORBIDDEN,
+        );
+      }
+    }
 
     const sections: string[] = [];
     let remaining = AI_MAX_CONTEXT_CHARS;
@@ -76,7 +110,7 @@ export class AiContextService {
       pageNumber: number;
     }> = [];
 
-    // 1. Explicitly selected Topics (strictly owner-verified).
+    // 1. Topics (Global scope metadata only).
     if (topicIds.length > 0) {
       const topicOids = topicIds.map((id) => toObjectId(id, 'topicId'));
       const topics = await this.topicModel
@@ -95,18 +129,20 @@ export class AiContextService {
 
       for (const topic of topics) {
         disclosedTopics.push({ id: topic._id.toString(), title: topic.title });
-        const meta = [
-          `Title: ${topic.title}`,
-          topic.description ? `Description: ${topic.description}` : '',
-          topic.tags?.length ? `Tags: ${topic.tags.join(', ')}` : '',
-        ]
-          .filter(Boolean)
-          .join('\n');
-        appendSection(`Topic: ${topic.title}`, meta);
+        appendSection(
+          `Topic: ${topic.title}`,
+          [
+            `Title: ${topic.title}`,
+            topic.description ? `Description: ${topic.description}` : '',
+            topic.tags?.length ? `Tags: ${topic.tags.join(', ')}` : '',
+          ]
+            .filter(Boolean)
+            .join('\n'),
+        );
       }
     }
 
-    // 2. Explicitly selected Notebooks (strictly owner-verified).
+    // 2. Notebooks (Global scope sends metadata only; Notebook scope sends metadata unless pages selected).
     if (notebookIds.length > 0) {
       const notebookOids = notebookIds.map((id) => toObjectId(id, 'notebookId'));
       const notebooks = await this.notebookModel
@@ -125,34 +161,19 @@ export class AiContextService {
 
       for (const nb of notebooks) {
         disclosedNotebooks.push({ id: nb._id.toString(), title: nb.title });
-        const nbPages = await this.pageModel
-          .find({ ownerId: ownerOid, notebookId: nb._id })
-          .sort({ pageNumber: 1 })
-          .limit(15)
-          .select('_id title pageNumber document')
-          .lean()
-          .exec();
-
-        const nbText = nbPages
-          .map((p) => {
-            const extracted = extractSearchableFieldsFromDocument(p.document);
-            return `Page ${p.pageNumber} (${p.title}): ${extracted.plainText}`;
-          })
-          .filter(Boolean)
-          .join('\n');
-
         appendSection(
           `Notebook: ${nb.title}`,
-          [nb.subtitle, nb.description, nbText].filter(Boolean).join('\n'),
+          [nb.subtitle, nb.description].filter(Boolean).join('\n'),
         );
       }
     }
 
-    // 3. Explicitly selected Pages (fetches ONLY selected pages, never whole notebooks).
-    if (pageIds.length > 0) {
+    // 3. Pages (Notebook scope only, strictly verified against ownerId AND scopedNotebookId).
+    if (pageIds.length > 0 && scopedNotebookId) {
       const pageOids = pageIds.map((id) => toObjectId(id, 'pageId'));
+      const notebookOid = toObjectId(scopedNotebookId, 'notebookId');
       const pages = await this.pageModel
-        .find({ _id: { $in: pageOids }, ownerId: ownerOid })
+        .find({ _id: { $in: pageOids }, ownerId: ownerOid, notebookId: notebookOid })
         .sort({ pageNumber: 1 })
         .select('_id notebookId title pageNumber document')
         .lean()
@@ -161,7 +182,7 @@ export class AiContextService {
       if (pages.length !== pageIds.length) {
         throw new AppException(
           ApiErrorCode.NOT_FOUND,
-          'One or more selected pages were not found or are inaccessible.',
+          'One or more selected pages were not found in this notebook.',
           HttpStatus.NOT_FOUND,
         );
       }
